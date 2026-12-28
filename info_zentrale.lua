@@ -252,6 +252,8 @@ local function veralteteZiele()
   return ziele, anzahl
 end
 
+local lager = nil  -- letzte Meldung der Lageruebersicht: { problem, knapp, letzte }
+
 -- ---------- Seiten ----------
 local ansicht = "start"       -- oder "scripts" oder "computer"
 local gewaehlt = nil          -- Script, dessen Computer gezeigt werden
@@ -333,7 +335,7 @@ local function kacheln(win, b, h, anzahl, kachel)
   end
 end
 
-local KURZ = { fissionreactor_mekansim = "Fission Reactor" }
+local KURZ = { fissionreactor_mekansim = "Fission Reactor", lager_ae2 = "Lager AE2" }
 local function schoenerName(script)
   if KURZ[script] then return KURZ[script] end
   return (script:gsub("_", " "):gsub("(%a)(%a*)", function(a, rest) return a:upper() .. rest end))
@@ -416,6 +418,14 @@ local function farmenZeichnen(win, breite, h)
   if reaktorOk() then text(win, 2, 6, "Fission Reactor I.O", colors.lime)
   else text(win, 2, 6, "Fission Reactor n.i.o", colors.red) end
 
+  if lager then  -- nur, wenn es eine Lageruebersicht gibt
+    local text1, farbe = "Lager I.O", colors.lime
+    if os.clock() - lager.letzte > 20 then text1, farbe = "Lager keine Verbindung", colors.red
+    elseif lager.problem then text1, farbe = "Lager n.i.o", colors.red
+    elseif #lager.knapp == 1 then text1, farbe = "Knapp: " .. tostring(lager.knapp[1]), colors.orange
+    elseif #lager.knapp > 1 then text1, farbe = "Lager: " .. #lager.knapp .. " Items knapp", colors.orange end
+    text(win, 2, 7, text1:sub(1, breite - 2), farbe)
+  end
   if not farmen.letzte or os.clock() - farmen.letzte >= TIMEOUT then
     text(win, 2, 9, "Keine Verbindung", colors.red)
     return
@@ -530,6 +540,10 @@ local function empfangen()
     if protokoll == REAKTOR_PROTOKOLL then
       if n.typ == "reaktor" and type(n.werte) == "table" and echt(n) then
         reaktor = { wert = n.werte, letzte = os.clock() }
+      end
+    elseif protokoll == "lagernetz" then
+      if n.typ == "lager" and type(n.knapp) == "table" and echt(n) then
+        lager = { problem = n.problem, knapp = n.knapp, letzte = os.clock() }
       end
     elseif protokoll == "musikfern" then
       if n.typ == "status" and type(n.speicher) == "table" then speicherVomMusikComputer(n.speicher) end

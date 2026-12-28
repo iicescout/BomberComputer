@@ -1,0 +1,423 @@
+-- LAGERUEBERSICHT FUER AE2 (braucht die ME Bridge aus Advanced Peripherals)
+-- Items waehlst du am Monitor aus, sie stehen danach in der Datei "lager_liste"
+-- ===== HIER ANPASSEN =====
+local HOECHSTENS = 1000  -- so viele Stueck stellt ein einzelner Auftrag hoechstens her
+-- =========================
+
+local FUNK = "lagernetz"
+local LISTE_DATEI, AN_DATEI = "lager_liste", "lager_nachschub"
+
+peripheral.find("modem", rednet.open)
+
+local function bridge()
+  return peripheral.find("meBridge") or peripheral.find("me_bridge")
+end
+
+-- Schutz durch das gemeinsame Passwort. "bomber" kommt vom Updater, ohne Passwort gilt alles als echt
+local function signiert(n) return bomber and bomber.unterschreiben(n) or n end
+
+-- ---------- Beobachtete Items ----------
+-- { name = "minecraft:glass", titel = "Glass", min = 100, nachschub = true }
+local items = {}
+if fs.exists(LISTE_DATEI) then
+  local f = fs.open(LISTE_DATEI, "r")
+  items = textutils.unserialize(f.readAll()) or {}
+  f.close()
+end
+local nachschub = fs.exists(AN_DATEI)  -- Hauptschalter, am Anfang aus
+
+local function sichern()
+  local liste = {}
+  for i, e in ipairs(items) do
+    liste[i] = { name = e.name, titel = e.titel, min = e.min, nachschub = e.nachschub }
+  end
+  local f = fs.open(LISTE_DATEI, "w")
+  f.write(textutils.serialize(liste))
+  f.close()
+end
+
+local function nachschubSchalten()
+  nachschub = not nachschub
+  if nachschub then
+    local f = fs.open(AN_DATEI, "w")
+    f.write("an")
+    f.close()
+  else
+    fs.delete(AN_DATEI)
+  end
+end
+
+-- ---------- ME-Netzwerk ----------
+local problem = "Verbinde..."  -- nil, wenn alles laeuft
+local belegt = nil             -- wie voll das Lager ist, 0 bis 1
+
+-- Bestand eines Items pruefen und wenn noetig Nachschub bestellen
+local function itemPruefen(me, e)
+  local filter = { name = e.name }
+  local ding = me.getItem(filter)
+  e.menge = ding and ding.amount or 0
+  if e.min == 0 or e.menge >= e.min then
+    e.zustand, e.auftrag, e.ohnePattern = "gut", nil, nil
+    return
+  end
+  local jetzt = os.clock()
+  local a = e.auftrag  -- letzter eigener Auftrag: { zeit, gesehen }
+  if me.isItemCrafting(filter) then
+    e.zustand = "baut"
+    if a then a.gesehen = true end
+    return
+  end
+  e.zustand, e.ohnePattern = e.menge < e.min / 4 and "knapp" or "wenig", nil
+  if not nachschub or not e.nachschub then return end
+  if a and jetzt - a.zeit < 15 then
+    e.zustand = "baut"  -- AE2 rechnet noch
+  elseif a and not a.gesehen and jetzt - a.zeit < 120 then
+    e.zustand = "geht nicht"  -- Zutaten fehlen oder keine CPU frei, spaeter noch einmal
+  elseif not me.isItemCraftable(filter) then
+    e.ohnePattern = true  -- bleibt "wenig" oder "KNAPP", der Grund steht auf der Einzelseite
+  else
+    local anzahl = math.min(HOECHSTENS, e.min - e.menge)
+    local ok = me.craftItem({ name = e.name, count = anzahl })
+    e.auftrag = { zeit = jetzt, gesehen = false }
+    e.zustand = ok and "baut" or "geht nicht"
+  end
+end
+
+local function knappe()
+  local liste = {}
+  for _, e in ipairs(items) do
+    if e.zustand and e.zustand ~= "gut" and e.zustand ~= "baut" then liste[#liste + 1] = e.titel end
+  end
+  return liste
+end
+
+local function messen()
+  while true do
+    local me = bridge()
+    local ok, verbunden = false, nil
+    if me then ok, verbunden = pcall(me.isConnected) end
+    if not me then problem = "Keine ME Bridge gefunden"
+    elseif not ok or not verbunden then problem = "ME-Netzwerk nicht verbunden"
+    else
+      problem = nil
+      local gut, benutzt, gesamt = pcall(function() return me.getUsedItemStorage(), me.getTotalItemStorage() end)
+      belegt = gut and benutzt and gesamt and gesamt > 0 and benutzt / gesamt or nil
+      -- Kopie, weil am Monitor gerade etwas entfernt werden kann
+      for _, e in ipairs({ table.unpack(items) }) do
+        if not pcall(itemPruefen, me, e) then e.zustand = "Fehler" end
+      end
+    end
+    if rednet.isOpen() then
+      rednet.broadcast(signiert({ typ = "lager", problem = problem, knapp = knappe(), anzahl = #items,
+        belegt = belegt }), FUNK)
+    end
+    os.queueEvent("lager_neu")
+    sleep(5)
+  end
+end
+
+-- ---------- Auswahl neuer Items ----------
+local vorrat = nil   -- alles im Netzwerk, nur geladen, solange die Auswahl offen ist
+local suche = ""
+
+local function sauber(text) return (tostring(text):gsub("[^ -~]", "?")) end
+
+local function vorratLaden()
+  vorrat = nil
+  local me = bridge()
+  if not me then return end
+  local gefunden, liste = {}, {}
+  for _, abfrage in ipairs({ "listItems", "listCraftableItems" }) do
+    local ok, alle = pcall(me[abfrage])
+    if ok and type(alle) == "table" then
+      for _, ding in pairs(alle) do
+        local e = gefunden[ding.name]
+        if not e then
+          e = { name = ding.name, titel = sauber(ding.displayName), menge = ding.amount or 0 }
+          gefunden[ding.name] = e
+          liste[#liste + 1] = e
+        end
+        e.menge = math.max(e.menge, ding.amount or 0)
+      end
+    end
+  end
+  table.sort(liste, function(a, b)
+    if a.menge ~= b.menge then return a.menge > b.menge end
+    return a.titel < b.titel
+  end)
+  vorrat = liste
+end
+
+local function treffer()
+  local schon, liste = {}, {}
+  for _, e in ipairs(items) do schon[e.name] = true end
+  local wort = suche:lower()
+  for _, e in ipairs(vorrat or {}) do
+    if not schon[e.name] and (e.titel:lower():find(wort, 1, true) or e.name:find(wort, 1, true)) then
+      liste[#liste + 1] = e
+    end
+  end
+  return liste
+end
+
+-- ---------- Design, in allen BomberComputer-Scripts gleich ----------
+local DESIGN = {
+  [colors.black] = 0x12151C, [colors.gray] = 0x39414F, [colors.lightGray] = 0x96A0B0,
+  [colors.white] = 0xF2F4F8, [colors.green] = 0x3B9B68, [colors.lime] = 0x6FD49A,
+  [colors.red] = 0xB8475A, [colors.orange] = 0xE8A15A, [colors.yellow] = 0xEBCB7A,
+  [colors.blue] = 0x33557F, [colors.lightBlue] = 0x86B9EA,
+}
+local function designSetzen(ziel)
+  if not (ziel.isColor and ziel.isColor()) then return end
+  for farbe, wert in pairs(DESIGN) do ziel.setPaletteColor(farbe, wert) end
+end
+
+-- Schlanker Knopf mit runden Ecken, 3 Zeilen hoch, der Rand ist ein Drittel Zeile dick
+local function pille(text, x, y, breite, inhalt, farbe, rand)
+  rand = rand or farbe
+  local rechts, innen = x + breite - 1, breite - 2
+  text(x, y, "\159", colors.black, rand)
+  text(x + 1, y, ("\143"):rep(innen), colors.black, rand)
+  text(rechts, y, "\144", rand, colors.black)
+  text(x, y + 1, "\149", rand, farbe)
+  text(x + 1, y + 1, (" "):rep(innen), colors.white, farbe)
+  text(rechts, y + 1, "\149", farbe, rand)
+  text(x, y + 2, "\130", rand, colors.black)
+  text(x + 1, y + 2, ("\131"):rep(innen), rand, colors.black)
+  text(rechts, y + 2, "\129", rand, colors.black)
+  inhalt = inhalt:sub(1, innen)
+  text(x + math.floor((breite - #inhalt) / 2), y + 1, inhalt, colors.white, farbe)
+end
+
+-- Leert den Bildschirm und schreibt die Titelleiste
+local function kopf(titel)
+  designSetzen(term)
+  term.setTextColor(colors.white)
+  term.setBackgroundColor(colors.black)
+  term.clear()
+  term.setCursorPos(1, 1)
+  term.setBackgroundColor(colors.blue)
+  term.write((" "):rep((term.getSize())))
+  term.setCursorPos(2, 1)
+  term.write(titel)
+  term.setBackgroundColor(colors.black)
+  term.setCursorPos(1, 3)
+end
+
+-- ---------- Anzeige ----------
+local ansicht = "liste"  -- oder "item" oder "neu"
+local gewaehlt = nil     -- Item auf der Einzelseite
+local seite = 1
+local knoepfe = {}
+local sicherBis = -1     -- zum Entfernen zweimal tippen
+
+local function zahl(n)
+  if n >= 1e6 then return (string.format("%.1f Mio", n / 1e6):gsub("%.", ",")) end
+  local text = string.format("%d", math.floor(n))
+  while true do
+    local neu, ersetzt = text:gsub("^(%d+)(%d%d%d)", "%1.%2", 1)
+    text = neu
+    if ersetzt == 0 then return text end
+  end
+end
+
+local ZUSTAND = {
+  gut = { "gut", colors.lime }, wenig = { "wenig", colors.yellow }, knapp = { "KNAPP", colors.red },
+  baut = { "wird gebaut", colors.lightBlue }, ["geht nicht"] = { "geht nicht", colors.orange },
+  Fehler = { "Fehler", colors.orange },
+}
+
+local function zeichnen()
+  local ziel = peripheral.find("monitor")
+  if ziel then ziel.setTextScale(1) else ziel = term.current() end
+  designSetzen(ziel)
+  local b, h = ziel.getSize()
+  local win = window.create(ziel, 1, 1, b, h, false)
+  knoepfe = {}
+
+  local function text(x, y, inhalt, farbe, hinter)
+    win.setCursorPos(x, y)
+    win.setTextColor(farbe or colors.white)
+    win.setBackgroundColor(hinter or colors.black)
+    win.write(inhalt)
+  end
+  local function flaeche(x, y, breite, hoehe, aktion)
+    knoepfe[#knoepfe + 1] = { x = x, y = y, b = breite, h = hoehe, aktion = aktion }
+  end
+  local function knopf(x, y, breite, inhalt, farbe, aktion)
+    text(x, y, (" "):rep(breite), nil, farbe)
+    text(x + math.floor((breite - #inhalt) / 2), y, inhalt, colors.white, farbe)
+    flaeche(x, y, breite, 1, aktion)
+  end
+  local function schlank(x, y, breite, inhalt, farbe, aktion)
+    pille(text, x, y, breite, inhalt, farbe)
+    flaeche(x, y, breite, 3, aktion)
+  end
+  local function titel(name)
+    text(1, 1, (" "):rep(b), nil, colors.blue)
+    text(math.floor((b - #name) / 2) + 1, 1, name, colors.white, colors.blue)
+  end
+  local function blaettern(anzahl, proSeite)
+    local seiten = math.max(1, math.ceil(anzahl / proSeite))
+    seite = math.min(seite, seiten)
+    if seiten > 1 then
+      knopf(b - 13, h, 5, "<", colors.gray, function() seite = (seite - 2) % seiten + 1 end)
+      text(b - 7, h, seite .. "/" .. seiten, colors.lightGray)
+      knopf(b - 3, h, 4, ">", colors.gray, function() seite = seite % seiten + 1 end)
+    end
+  end
+
+  win.setBackgroundColor(colors.black)
+  win.clear()
+
+  if ansicht == "liste" then
+    titel("LAGER")
+    knopf(1, 1, 10, "+ Item", colors.gray, function()
+      ansicht, seite, suche = "neu", 1, ""
+      os.queueEvent("lager_vorrat")
+    end)
+    if belegt then
+      local info = math.floor(belegt * 100 + 0.5) .. "% voll"
+      text(b - #info, 1, info, belegt > 0.9 and colors.orange or colors.white, colors.blue)
+    end
+    local spalte = b - 12  -- hier faengt der Zustand an
+    text(2, 3, "Item", colors.yellow)
+    text(spalte - 8, 3, "Menge", colors.yellow)
+    text(spalte + 1, 3, "Zustand", colors.yellow)
+    text(2, 4, ("\140"):rep(b - 2), colors.gray)
+    if problem then text(2, 6, problem, colors.red)
+    elseif #items == 0 then text(2, 6, "Noch keine Items. Tippe oben auf + Item", colors.lightGray) end
+    local platz = h - 7
+    blaettern(#items, platz)
+    for zeile = 1, platz do
+      local e = items[(seite - 1) * platz + zeile]
+      if e and not problem then
+        local y = 4 + zeile
+        local z = ZUSTAND[e.zustand] or { "...", colors.gray }
+        local menge = e.menge and zahl(e.menge) or "..."
+        if e.min == 0 and e.zustand == "gut" then z = { "-", colors.gray } end
+        text(2, y, e.titel:sub(1, spalte - #menge - 5))
+        text(spalte - 3 - #menge, y, menge)
+        text(spalte + 1, y, z[1], z[2])
+        flaeche(1, y, b, 1, function() ansicht, gewaehlt = "item", e end)
+      end
+    end
+    text(2, h, "Nachschub", colors.lightGray)
+    knopf(13, h, 7, nachschub and "An" or "Aus", nachschub and colors.green or colors.gray, nachschubSchalten)
+
+  elseif ansicht == "item" then
+    local e = gewaehlt
+    titel("ITEM")
+    knopf(1, 1, 10, "< Zurueck", colors.gray, function() ansicht = "liste" end)
+    text(2, 3, e.titel:sub(1, b - 2), colors.yellow)
+    text(2, 4, "Im Lager: " .. (e.menge and zahl(e.menge) or "...") .. " Stueck", colors.lightGray)
+    text(2, 6, "Mindestens " .. (e.min == 0 and "(keine Warnung)" or zahl(e.min)))
+    local breite = math.floor((b - 2) / 6) - 1
+    for i, stufe in ipairs({ -1000, -100, -10, 10, 100, 1000 }) do
+      schlank(2 + (i - 1) * (breite + 1), 7, breite, (stufe > 0 and "+" or "") .. stufe,
+        stufe > 0 and colors.blue or colors.gray, function()
+          e.min = math.max(0, math.min(1000000, e.min + stufe))
+          e.auftrag = nil
+          sichern()
+        end)
+    end
+    local halb = math.floor((b - 5) / 2)
+    text(2, 11, "Nachschub")
+    schlank(2, 12, halb, e.nachschub and "An" or "Aus", e.nachschub and colors.green or colors.gray, function()
+      e.nachschub = not e.nachschub
+      sichern()
+    end)
+    local fragt = os.clock() < sicherBis
+    text(b - halb, 11, "Aus der Liste")
+    schlank(b - halb, 12, halb, fragt and "Sicher? Nochmal" or "Entfernen", colors.red, function()
+      if not fragt then
+        sicherBis = os.clock() + 4
+        return
+      end
+      for i, x in ipairs(items) do
+        if x == e then table.remove(items, i) break end
+      end
+      sicherBis = -1
+      sichern()
+      ansicht = "liste"
+    end)
+    if e.nachschub and not nachschub then
+      text(2, 16, "Der Nachschub ist insgesamt ausgeschaltet.", colors.orange)
+    elseif e.zustand == "geht nicht" then
+      text(2, 16, "Zutaten fehlen oder keine Crafting CPU frei.", colors.orange)
+    elseif e.ohnePattern then
+      text(2, 16, "AE2 hat kein Pattern fuer dieses Item.", colors.orange)
+    end
+
+  else
+    titel("ITEM AUSWAEHLEN")
+    knopf(1, 1, 10, "< Zurueck", colors.gray, function() ansicht, seite = "liste", 1 end)
+    text(2, 3, "Suche: " .. suche .. "_", colors.yellow)
+    text(2, 4, "(am Computer eintippen)", colors.lightGray)
+    if not vorrat then
+      text(2, 6, problem or "Lager wird gelesen...", colors.orange)
+    else
+      local liste, platz = treffer(), h - 7
+      if #liste == 0 then text(2, 6, "Nichts gefunden", colors.lightGray) end
+      blaettern(#liste, platz)
+      for zeile = 1, platz do
+        local e = liste[(seite - 1) * platz + zeile]
+        if e then
+          local menge = zahl(e.menge)
+          text(2, 5 + zeile, e.titel:sub(1, b - #menge - 5))
+          text(b - #menge, 5 + zeile, menge, colors.lightGray)
+          flaeche(1, 5 + zeile, b, 1, function()
+            gewaehlt = { name = e.name, titel = e.titel, min = 0, nachschub = true, menge = e.menge, zustand = "gut" }
+            items[#items + 1] = gewaehlt
+            sichern()
+            ansicht, seite, vorrat = "item", 1, nil
+          end)
+        end
+      end
+    end
+  end
+  win.setVisible(true)
+
+  if peripheral.find("monitor") then
+    kopf("LAGER")
+    print(problem or #items .. " Items, " .. #knappe() .. " davon knapp")
+    print("Nachschub: " .. (nachschub and "An" or "Aus"))
+    if ansicht == "neu" then
+      print("")
+      write("Suche: " .. suche)
+    end
+  end
+end
+
+-- ---------- Ablauf ----------
+local function klick(x, y)
+  for i = #knoepfe, 1, -1 do
+    local k = knoepfe[i]
+    if x >= k.x and x < k.x + k.b and y >= k.y and y < k.y + k.h then return k.aktion() end
+  end
+end
+
+local function bedienen()
+  zeichnen()
+  while true do
+    local event, a, x, y = os.pullEvent()
+    local mon = peripheral.find("monitor")
+    if event == "monitor_touch" and mon and peripheral.getName(mon) == a then klick(x, y)
+    elseif event == "mouse_click" and not mon then klick(x, y)
+    elseif event == "char" and ansicht == "neu" then suche, seite = (suche .. a):sub(1, 20), 1
+    elseif event == "key" and a == keys.backspace and ansicht == "neu" then suche, seite = suche:sub(1, -2), 1
+    elseif event ~= "lager_neu" then event = nil end
+    if event then zeichnen() end
+  end
+end
+
+-- Eigene Schleife, weil das Lesen des ganzen Lagers einen Moment dauert
+local function auswahlLaden()
+  while true do
+    os.pullEvent("lager_vorrat")
+    vorratLaden()
+    os.queueEvent("lager_neu")
+  end
+end
+
+parallel.waitForAny(messen, bedienen, auswahlLaden)

@@ -25,6 +25,7 @@ Zum Wechseln: `delete updater_wahl` und `reboot`.
 | `info_zentrale` | Übersicht über Farmen, Reaktor und Energiespeicher |
 | `energy_verbinder_info` | Misst den Energiespeicher und funkt die Werte |
 | `farm_haupt` | Hauptcomputer: Farmen per Monitor schalten, gesperrt ohne Player Detector |
+| `lager_ae2` | Lagerübersicht für AE2 mit Warnung und Nachschub (ME Bridge nötig) |
 | `player_detector` | Meldet, ob ein Spieler online ist |
 
 Eigene Einstellungen bleiben auf dem Computer und werden von Updates nicht überschrieben:
