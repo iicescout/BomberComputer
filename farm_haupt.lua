@@ -2,7 +2,7 @@
 -- Diese Liste gilt nur beim ersten Start. Danach steht sie in der Datei
 -- "farmen_config" auf dem Computer und wird von Updates nicht ueberschrieben.
 -- Aendern mit: edit farmen_config
--- name: am besten hoechstens 9 Zeichen, jeder Name nur einmal
+-- name: am besten hoechstens 8 Zeichen, jeder Name nur einmal
 -- invertiert = true, wenn die Farm bei Redstone-Signal AUS geht
 local FARMEN = {
   { name = "Farm 1", geraet = "redstone_relay_7", seite = "right" },
@@ -195,7 +195,7 @@ local function kachel(win, liste, k)
     win.setBackgroundColor(hinter)
     win.write(inhalt)
   end
-  text(k.x, k.y, k.titel:sub(1, k.b), colors.white, colors.black)
+  text(k.x, k.y, k.titel:sub(1, k.platz or k.b), colors.white, colors.black)
   pille(text, k.x, k.y + 1, k.b, k.text, k.farbe)
   k.h = 4
   liste[#liste + 1] = k
@@ -217,10 +217,10 @@ local seiten = {}
 
 function seiten.start(win, liste, b, h)
   mitte(win, 1, 1, b, "HAUPTSYSTEM")
-  kachel(win, liste, { x = 2, y = 4, b = b - 2, titel = "Farmen",
+  kachel(win, liste, { x = 3, y = 4, b = b - 4, titel = "Farmen",
     text = anzahlAn() .. " von " .. #FARMEN .. " an", farbe = colors.green,
     taste = "1", aktion = function() seite = "farmen" end })
-  kachel(win, liste, { x = 2, y = 11, b = b - 2, titel = "Player Detector",
+  kachel(win, liste, { x = 3, y = 11, b = b - 4, titel = "Player Detector",
     text = detectorText(), farbe = sperrgrund() and colors.red or colors.green,
     taste = "2", aktion = function() seite = "detector" end })
 end
@@ -230,29 +230,33 @@ function seiten.farmen(win, liste, b, h)
   zurueckKnopf(win, liste)
   local gesperrt = sperrgrund() ~= nil
   local reihen = math.ceil(#FARMEN / 3)
-  local kb = math.floor((b - 2) / 3)
+  local kb = math.floor((b - 8) / 3)  -- 2 Rand auf jeder Seite, 2 zwischen den Spalten
+  local links = math.floor((b - kb * 3 - 4) / 2) + 1
   local kh = math.max(1, math.floor((h - 4 - reihen) / reihen))
   for i, farm in ipairs(FARMEN) do
     local text, farbe = "Aus", colors.red
-    if not geraetOk[i] then text, farbe = "Fehler", colors.orange
+    if not geraetOk[i] then text, farbe = "Fehlt", colors.orange
     elseif status[farm.name] then text, farbe = "An", colors.green
-    elseif gesperrt then text, farbe = "Sperre", colors.gray end
-    local x = 1 + ((i - 1) % 3) * (kb + 1)
+    elseif gesperrt then text, farbe = "Zu", colors.gray end
+    local x = links + ((i - 1) % 3) * (kb + 2)
     local aktion = function() farmSchalten(i) end
     if reihen * 4 <= h - 5 then
-      kachel(win, liste, { x = x, y = 3 + math.floor((i - 1) / 3) * 4, b = kb, titel = farm.name,
+      kachel(win, liste, { x = x, y = 3 + math.floor((i - 1) / 3) * 4, b = kb, platz = kb + 1, titel = farm.name,
         text = text, farbe = farbe, taste = tostring(i), aktion = aktion })
     else  -- bei sehr vielen Farmen kompakter
       knopf(win, liste, { x = x, y = 3 + math.floor((i - 1) / 3) * (kh + 1), b = kb, h = kh,
         text = farm.name, text2 = text, farbe = farbe, taste = tostring(i), aktion = aktion })
     end
   end
-  local halb = math.floor((b - 1) / 2)
-  knopf(win, liste, { x = 1, y = h - 1, b = halb, h = 1, text = "Alle an",
-    farbe = gesperrt and colors.gray or colors.green,
-    taste = "a", aktion = function() alleSchalten(true) end })
-  knopf(win, liste, { x = halb + 2, y = h - 1, b = b - halb - 1, h = 1, text = "Alle aus",
-    farbe = colors.red, taste = "n", aktion = function() alleSchalten(false) end })
+  -- Zwei gleich breite Knoepfe unten, buendig mit den Spalten darueber
+  local gesamt = kb * 3 + 4
+  local halb = math.floor((gesamt - 3) / 2)
+  local function unten(x, text, farbe, taste, an)
+    kachel(win, liste, { x = x, y = h - 4, b = halb, titel = "", text = text, farbe = farbe,
+      taste = taste, aktion = function() alleSchalten(an) end })
+  end
+  unten(links, "Alle an", gesperrt and colors.gray or colors.green, "a", true)
+  unten(links + gesamt - halb, "Alle aus", colors.red, "n", false)
 end
 
 function seiten.detector(win, liste, b, h)
@@ -260,12 +264,12 @@ function seiten.detector(win, liste, b, h)
   zurueckKnopf(win, liste)
   local function zeile(y, name, wert, gut)
     win.setBackgroundColor(colors.black)
-    win.setCursorPos(2, y)
+    win.setCursorPos(3, y)
     win.setTextColor(colors.lightGray)
     win.write(name)
-    win.setCursorPos(13, y)
+    win.setCursorPos(14, y)
     win.setTextColor(gut and colors.lime or colors.red)
-    win.write(wert:sub(1, b - 13))
+    win.write(wert:sub(1, b - 14))
   end
   local da = verbunden()
   local an, jemand = da and detector.aktiv, da and #detector.online > 0
@@ -275,7 +279,7 @@ function seiten.detector(win, liste, b, h)
   local frei = sperrgrund() == nil
   zeile(7, "Farmen", frei and "freigegeben" or "gesperrt", frei)
   zeile(8, "Computer", da and "ID " .. detector.id or "keiner", da)
-  kachel(win, liste, { x = 2, y = 11, b = b - 2, titel = an and "Schaltet Farmen mit aus" or "Detector",
+  kachel(win, liste, { x = 3, y = 11, b = b - 4, titel = an and "Schaltet Farmen mit aus" or "Detector",
     text = an and "Deaktivieren" or "Aktivieren",
     farbe = not da and colors.gray or an and colors.red or colors.green,
     taste = "d", aktion = detectorSchalten })
