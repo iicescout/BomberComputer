@@ -92,6 +92,8 @@ local benutzt = {}     -- schon gesehene Siegel, gegen das Wiederholen alter Nac
 
 return {
   passwort = true,
+  -- Kurze Kennung zum Vergleichen: gleiches Passwort, gleiche Kennung
+  kennung = sha256("kennung" .. passwort):sub(1, 3):upper(),
   unterschreiben = function(n)
     n.zeit = os.epoch("utc")
     n.sig = siegel(n)

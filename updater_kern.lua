@@ -75,9 +75,22 @@ local function passwortSetzen()
   print("Muss auf allen Computern gleich sein.")
   print("Leer lassen = Schutz ausschalten.")
   print("")
-  write("Passwort: ")
-  schreiben(PASSWORT_DATEI, read("*"))
-  os.reboot()
+  -- Erst warten, bis P losgelassen ist, sonst landen weitere "p" im Passwort
+  local timer = os.startTimer(2)
+  repeat
+    local event, a = os.pullEvent()
+  until event == "key_up" or event == "timer" and a == timer
+  while true do
+    write("Passwort: ")
+    local eins = read("*")
+    write("Noch einmal: ")
+    if read("*") == eins then
+      schreiben(PASSWORT_DATEI, eins)
+      os.reboot()
+      return
+    end
+    print("Das war nicht gleich, bitte neu:")
+  end
 end
 
 -- ---------- Updates mit Rueckkehr zur alten Version ----------
@@ -199,6 +212,7 @@ if name then
   -- Den Stand mit Namen merken, damit ein anderes Script wieder geladen wird
   if aktualisieren(name) and stand ~= "main" then schreiben("updater_stand", stand .. " " .. name) end
   print("")
+  if bomber.kennung then print("Passwort-Kennung: " .. bomber.kennung .. " (muss ueberall gleich sein)") end
   print("P = Passwort " .. (passwort and "aendern" or "setzen"))
   local timer = os.startTimer(1.5)
   repeat

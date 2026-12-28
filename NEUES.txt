@@ -1,3 +1,8 @@
+28.12.2026 09:55 Uhr  Passwort einfacher pruefen
+- Die Eingabe wird wiederholt und Tippfehler fallen auf
+- Jeder Computer zeigt beim Start eine Kennung zum Vergleichen
+- Hier steht jetzt Kein PW oder Falsches PW
+
 28.12.2026 09:53 Uhr  Farmen in der Infozentrale steuern
 - Unter Seiten auf Farm Haupt tippen
 - Farmen einzeln oder alle schalten, auch den Player Detector

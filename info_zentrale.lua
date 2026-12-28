@@ -392,8 +392,8 @@ local function scriptsSeite(win, b, h)
     local inhalt = #liste == 0 and "Fehlt" or einzeln and (an == 1 and "An" or "Aus")
       or an .. " von " .. #liste .. " an"
     local fremd = false
-    for _, e in ipairs(liste) do fremd = fremd or laeuft(e.c) and e.c.fremd end
-    if alt > 0 then inhalt = inhalt .. " - Update!" elseif fremd then inhalt = inhalt .. " - Passwort!" end
+    for _, e in ipairs(liste) do fremd = fremd or laeuft(e.c) and e.c.fremd or false end
+    if alt > 0 then inhalt = inhalt .. " - Update!" elseif fremd then inhalt = inhalt .. " - " .. fremd end
     return schoenerName(script), inhalt, zustand, function()
       ansicht, gewaehlt, seite = script == "farm_haupt" and "farmen" or "computer", script, 1
     end
@@ -479,7 +479,7 @@ local function computerSeite(win, b, h)
   kacheln(win, b, h, #liste, function(i)
     local e = liste[i]
     local an = laeuft(e.c)
-    local inhalt = not an and "Aus" or veraltet(e.c) and "An - Update!" or e.c.fremd and "An - Passwort!" or "An"
+    local inhalt = not an and "Aus" or veraltet(e.c) and "An - Update!" or e.c.fremd and "An - " .. e.c.fremd or "An"
     if fragt(e.id) then
       inhalt = not an and "Entfernen?" or NUR_VON_HAND[e.c.script] and "Nur von Hand" or "Neu starten?"
     end
@@ -687,7 +687,7 @@ local function empfangen()
       if n.typ == "status" then
         local ok, grund = true, nil
         if bomber then ok, grund = bomber.pruefen(n) end
-        n.fremd = not ok  -- hat kein oder ein anderes Passwort
+        n.fremd = not ok and (n.sig and "Falsches PW" or "Kein PW") or nil
         if grund ~= "doppelt" then computerMerken(n) end
       end
     elseif protokoll ~= PROTOKOLL then
