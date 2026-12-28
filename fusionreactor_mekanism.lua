@@ -9,7 +9,7 @@ local TOLERANZ = 1             -- ab diesem Abstand zwischen CR und TR wird nach
 local WARN_FEHLER = 50         -- Prozent Fehlerlevel (ER), ab dem gewarnt wird
 local RATE_AUTO = true         -- false = Einspritzrate nur anzeigen, nicht aendern
 local RATE_MIN = 20            -- kleinste Einspritzrate
-local RATE_MAX = 350           -- groesste Einspritzrate, der Mod erlaubt hoechstens 500
+local RATE_MAX = 500           -- groesste Einspritzrate, mehr als 500 erlaubt der Mod nicht
 -- =========================
 
 -- Eine Aenderung laeuft im Mod ueber 100 Ticks, vorher nimmt er keine neue an

@@ -1,3 +1,6 @@
+28.12.2026 20:52 Uhr  Fusionsreaktor wieder bis Rate 500
+- Die Einspritzrate darf wieder bis 500 steigen
+
 28.12.2026 20:50 Uhr  Fusionsreaktor hoechstens Rate 350
 - Die Einspritzrate steigt nur noch bis 350 statt 500
 
