@@ -175,6 +175,7 @@ local function laeuft(c) return c.letzte ~= nil and os.clock() - c.letzte < 16 e
 local scripts = {}   -- Namen aus liste.txt
 local summen = {}    -- Script -> Pruefsumme der neuesten Version
 local stand = nil    -- Nummer der neuesten Version
+local versucht = false  -- true nach der ersten Abfrage bei GitHub
 local neues = {}     -- Zeilen aus NEUES.txt, das Neueste oben
 local function listeLesen(text)
   local neu = {}
@@ -239,6 +240,10 @@ local function projektPruefen()
     if nummer ~= stand or #scripts == 0 then
       ok = versionLaden(nummer)
       if ok then stand = nummer end  -- sonst spaeter noch einmal
+      os.queueEvent("info_zeichnen")
+    end
+    if not versucht then
+      versucht = true
       os.queueEvent("info_zeichnen")
     end
     -- Nach einem Fehler laenger warten, damit GitHub nicht mit Anfragen ueberhaeuft wird
@@ -544,6 +549,15 @@ local function checkliste()
   local function dazu(name, ergebnis, farbe) liste[#liste + 1] = { name, ergebnis, farbe } end
   local function pruefen(name, ok) dazu(name, ok and "I.O" or "n.i.o", ok and colors.lime or colors.red) end
 
+  -- Update steht immer ganz oben
+  if next(summen) then
+    local aktuell = true
+    for _, c in pairs(computer) do
+      if veraltet(c) then aktuell = false end
+    end
+    pruefen("Update", aktuell)
+  elseif versucht then dazu("Update", "unbekannt", colors.orange)  -- GitHub nicht erreichbar
+  else dazu("Update", "prueft...", colors.lightGray) end
   dazu(reaktorZeile())
   if lager then
     local knapp = #lager.knapp
@@ -556,13 +570,6 @@ local function checkliste()
   if farmen.detector then
     local da = os.clock() - farmen.letzte < TIMEOUT and farmen.detector.da and farmen.detector.aktiv
     pruefen("Player Detector", da)
-  end
-  if next(summen) then  -- erst, wenn die neueste Version von GitHub bekannt ist
-    local aktuell = true
-    for _, c in pairs(computer) do
-      if veraltet(c) then aktuell = false end
-    end
-    pruefen("Update", aktuell)
   end
   return liste
 end
@@ -767,4 +774,4 @@ local function anzeigen()
   end
 end
 
-parallel.waitForAny(empfangen, anzeigen, bedienen, projektPruefen)
+parallel.waitForAny(projektPruefen, empfangen, anzeigen, bedienen)  -- Updates zuerst pruefen

@@ -1,3 +1,6 @@
+28.12.2026 10:04 Uhr  Update steht ganz oben
+- Erster Punkt der Checklist, wird beim Start zuerst geprueft
+
 28.12.2026 10:03 Uhr  Update in der Checklist
 - I.O, wenn alle laufenden Computer aktuell sind
 - Musik steht nicht mehr in der Checklist
