@@ -51,35 +51,73 @@ end
 local problem = "Verbinde..."  -- nil, wenn alles laeuft
 local belegt = nil             -- wie voll das Lager ist, 0 bis 1
 
+-- Warum ein Auftrag nicht startet. AE2 sagt es der ME Bridge nicht, also hier nachsehen
+local function grundSuchen(me)
+  local ok, cpus = pcall(me.getCraftingCPUs)
+  if not ok or type(cpus) ~= "table" then return "AE2 hat den Auftrag nicht gestartet." end
+  local anzahl, erlaubt = 0, 0
+  for _, cpu in pairs(cpus) do
+    anzahl = anzahl + 1
+    if not tostring(cpu.selectionMode):upper():find("PLAYER") then erlaubt = erlaubt + 1 end
+  end
+  if anzahl == 0 then return "Keine Crafting CPU im Netzwerk gefunden." end
+  if erlaubt == 0 then return "Die CPU nimmt nur Auftraege von Spielern an." end
+  return "Zutaten fehlen, CPU ist da."
+end
+
+local WARTEN = 15   -- so lange darf AE2 rechnen, bis ein Auftrag als gescheitert gilt
+local PAUSE = 120   -- Sekunden bis zum naechsten Versuch, wenn gar nichts ging
+
 -- Bestand eines Items pruefen und wenn noetig Nachschub bestellen
 local function itemPruefen(me, e)
   local filter = { name = e.name }
   local ding = me.getItem(filter)
   e.menge = ding and ding.amount or 0
+  e.ohnePattern = nil
   if e.min == 0 or e.menge >= e.min then
-    e.zustand, e.auftrag, e.ohnePattern = "gut", nil, nil
+    e.zustand, e.auftrag, e.stueck, e.pauseBis = "gut", nil, nil, nil
     return
   end
   local jetzt = os.clock()
-  local a = e.auftrag  -- letzter eigener Auftrag: { zeit, gesehen }
+  local a = e.auftrag  -- letzter eigener Auftrag: { zeit, anzahl, menge, gesehen }
+  if a and e.menge > a.menge then
+    -- Es ist etwas dazugekommen. Schnelle CPUs sind fertig, bevor man sie arbeiten sieht
+    e.auftrag, a = nil, nil
+    e.stueck = math.min(HOECHSTENS, (e.stueck or HOECHSTENS) * 2)
+  end
   if me.isItemCrafting(filter) then
     e.zustand = "baut"
     if a then a.gesehen = true end
     return
   end
-  e.zustand, e.ohnePattern = e.menge < e.min / 4 and "knapp" or "wenig", nil
+  e.zustand = e.menge < e.min / 4 and "knapp" or "wenig"
   if not nachschub or not e.nachschub then return end
-  if a and jetzt - a.zeit < 15 then
-    e.zustand = "baut"  -- AE2 rechnet noch
-  elseif a and not a.gesehen and jetzt - a.zeit < 120 then
-    e.zustand = "geht nicht"  -- Zutaten fehlen oder keine CPU frei, spaeter noch einmal
+  if a and not a.gesehen then
+    if jetzt - a.zeit < WARTEN then
+      e.zustand = "baut"  -- AE2 rechnet noch
+      return
+    end
+    -- Gescheitert, meistens reichen die Zutaten nicht: mit weniger versuchen
+    e.stueck = math.floor(a.anzahl / 4)
+    if e.stueck < 1 then
+      e.stueck, e.pauseBis, e.grund = nil, jetzt + PAUSE, grundSuchen(me)
+    end
+  end
+  e.auftrag = nil
+  if e.pauseBis and jetzt < e.pauseBis then
+    e.zustand = "geht nicht"
   elseif not me.isItemCraftable(filter) then
     e.ohnePattern = true  -- bleibt "wenig" oder "KNAPP", der Grund steht auf der Einzelseite
   else
-    local anzahl = math.min(HOECHSTENS, e.min - e.menge)
-    local ok = me.craftItem({ name = e.name, count = anzahl })
-    e.auftrag = { zeit = jetzt, gesehen = false }
-    e.zustand = ok and "baut" or "geht nicht"
+    local anzahl = math.min(e.stueck or HOECHSTENS, HOECHSTENS, e.min - e.menge)
+    local ok, fehler = me.craftItem({ name = e.name, count = anzahl })
+    if ok then
+      e.auftrag = { zeit = jetzt, anzahl = anzahl, menge = e.menge, gesehen = false }
+      e.zustand = "baut"
+    else
+      e.pauseBis, e.grund = jetzt + PAUSE, "AE2 meldet: " .. tostring(fehler)
+      e.zustand = "geht nicht"
+    end
   end
 end
 
@@ -112,7 +150,10 @@ local function messen()
         belegt = belegt }), FUNK)
     end
     os.queueEvent("lager_neu")
-    sleep(5)
+    -- Direkt nach einer Bestellung oefter nachsehen
+    local wartet = false
+    for _, e in ipairs(items) do wartet = wartet or e.auftrag ~= nil end
+    sleep(wartet and 1 or 5)
   end
 end
 
@@ -317,7 +358,7 @@ local function zeichnen()
       schlank(2 + (i - 1) * (breite + 1), 7, breite, (stufe > 0 and "+" or "") .. stufe,
         stufe > 0 and colors.blue or colors.gray, function()
           e.min = math.max(0, math.min(1000000, e.min + stufe))
-          e.auftrag = nil
+          e.auftrag, e.stueck, e.pauseBis = nil, nil, nil
           sichern()
         end)
     end
@@ -344,7 +385,8 @@ local function zeichnen()
     if e.nachschub and not nachschub then
       text(2, 16, "Der Nachschub ist insgesamt ausgeschaltet.", colors.orange)
     elseif e.zustand == "geht nicht" then
-      text(2, 16, "Zutaten fehlen oder keine Crafting CPU frei.", colors.orange)
+      text(2, 16, tostring(e.grund):sub(1, b - 2), colors.orange)
+      if h > 17 then text(2, 17, "Naechster Versuch nach 2 Minuten.", colors.lightGray) end
     elseif e.ohnePattern then
       text(2, 16, "AE2 hat kein Pattern fuer dieses Item.", colors.orange)
     end
