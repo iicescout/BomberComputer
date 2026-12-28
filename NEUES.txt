@@ -1,3 +1,8 @@
+28.12.2026 09:53 Uhr  Farmen in der Infozentrale steuern
+- Unter Seiten auf Farm Haupt tippen
+- Farmen einzeln oder alle schalten, auch den Player Detector
+- Es gelten dieselben Sperren wie am Farm-Computer
+
 28.12.2026 09:51 Uhr  Uhr auf der Hauptseite
 - Datum und Uhrzeit stehen in der Infozentrale oben rechts
 

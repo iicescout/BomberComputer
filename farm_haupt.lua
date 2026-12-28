@@ -337,7 +337,25 @@ local function infoSenden()
   for _, farm in ipairs(FARMEN) do
     if status[farm.name] then an[#an + 1] = farm.name end
   end
-  rednet.broadcast({ typ = "farmen", an = an, gesamt = #FARMEN }, PROTOKOLL)
+  local liste = {}  -- alles, was die Infozentrale fuer ihre Farmen-Seite braucht
+  for i, farm in ipairs(FARMEN) do
+    liste[i] = { name = farm.name, an = status[farm.name] == true, ok = geraetOk[i] ~= false }
+  end
+  rednet.broadcast({ typ = "farmen", an = an, gesamt = #FARMEN, liste = liste, sperre = sperrgrund(),
+    detector = { da = verbunden(), aktiv = detector.aktiv } }, PROTOKOLL)
+end
+
+-- Befehle von der Infozentrale. Es gelten dieselben Sperren wie hier am Monitor
+local function fernBefehl(n)
+  if n.befehl == "alle" then alleSchalten(n.an == true)
+  elseif n.befehl == "detector" then
+    if detector.aktiv ~= (n.an == true) then detectorSchalten() end
+  elseif n.befehl == "farm" then
+    for i, farm in ipairs(FARMEN) do
+      if farm.name == n.name and (status[farm.name] == true) ~= (n.an == true) then farmSchalten(i) end
+    end
+  end
+  infoSenden()
 end
 
 -- ---------- Hauptschleife ----------
@@ -362,6 +380,9 @@ while true do
        and type(x.online) == "table" and (not DETECTOR_ID or a == DETECTOR_ID) and echt(x) then
       detector = { aktiv = x.aktiv == true, online = x.online, letzte = os.clock(), id = a }
       sperrePruefen()
+      zeichnen()
+    elseif y == PROTOKOLL and type(x) == "table" and x.typ == "farmbefehl" and echt(x) then
+      fernBefehl(x)
       zeichnen()
     end
   elseif event == "monitor_touch" then

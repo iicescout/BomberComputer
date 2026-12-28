@@ -296,7 +296,7 @@ end
 local lager = nil  -- letzte Meldung der Lageruebersicht: { problem, knapp, letzte }
 
 -- ---------- Seiten ----------
-local ansicht = "start"       -- oder "scripts", "computer", "neues"
+local ansicht = "start"       -- oder "scripts", "computer", "neues", "farmen"
 local gewaehlt = nil          -- Script, dessen Computer gezeigt werden
 local seite = 1
 local sicher = { was = nil, zeit = -100 }  -- was zum ersten Mal angetippt wurde
@@ -363,10 +363,10 @@ local function kacheln(win, b, h, anzahl, kachel)
     if i > anzahl then break end
     local x = links + (platz - 1) % spalten * schritt
     local y = 3 + math.floor((platz - 1) / spalten) * 4
-    local titel, inhalt, zustand, aktion = kachel(i)
+    local titel, inhalt, zustand, aktion, farbe = kachel(i)  -- farbe nur, wenn sie nicht zum Zustand passt
     text(win, x, y, titel:sub(1, breite), zustand == "an" and colors.white or colors.lightGray)
-    kachelKnopf(win, x, y + 1, breite, inhalt, zustand == "an" and colors.green or colors.red,
-      zustand == "fehlt" and colors.red or colors.green)
+    kachelKnopf(win, x, y + 1, breite, inhalt, farbe or zustand == "an" and colors.green or colors.red,
+      farbe or zustand == "fehlt" and colors.red or colors.green)
     knoepfe[#knoepfe + 1] = { x = x, y = y, b = breite, h = 4, aktion = aktion }
   end
   if seiten > 1 then
@@ -395,7 +395,7 @@ local function scriptsSeite(win, b, h)
     for _, e in ipairs(liste) do fremd = fremd or laeuft(e.c) and e.c.fremd end
     if alt > 0 then inhalt = inhalt .. " - Update!" elseif fremd then inhalt = inhalt .. " - Passwort!" end
     return schoenerName(script), inhalt, zustand, function()
-      ansicht, gewaehlt, seite = "computer", script, 1
+      ansicht, gewaehlt, seite = script == "farm_haupt" and "farmen" or "computer", script, 1
     end
   end)
   for _, script in ipairs(scripts) do
@@ -496,6 +496,50 @@ local function computerSeite(win, b, h)
   if h >= 19 then text(win, 2, h, "2x tippen: neu starten, bei Aus entfernen", colors.lightGray) end
 end
 
+-- Farmen steuern, dieselben Schalter wie am Farm-Computer
+local farmMeldung = { text = "", bis = -100 }
+local function farmBefehl(befehl, an, name)
+  if an and befehl ~= "detector" and farmen.sperre then
+    farmMeldung = { text = "Gesperrt: " .. farmen.sperre, bis = os.clock() + 4 }
+    return
+  end
+  rednet.send(farmen.id, signiert({ typ = "farmbefehl", befehl = befehl, an = an, name = name }), PROTOKOLL)
+  -- Sofort anzeigen, der Farm-Computer bestaetigt es gleich
+  for _, f in ipairs(farmen.liste) do
+    if befehl == "alle" or befehl == "farm" and f.name == name then f.an = an end
+  end
+end
+
+local function farmenSeite(win, b, h)
+  if not farmen.liste or not farmen.letzte or os.clock() - farmen.letzte >= TIMEOUT then
+    computerSeite(win, b, h)  -- aus, nicht verbunden oder noch die alte Version
+    return
+  end
+  local sperre, d = farmen.sperre, farmen.detector or {}
+  if os.clock() < farmMeldung.bis then text(win, 2, 2, farmMeldung.text, colors.red)
+  else
+    text(win, 2, 2, sperre and "Gesperrt: " .. sperre or "Freigegeben", sperre and colors.orange or colors.lime)
+  end
+  kacheln(win, b, h, #farmen.liste, function(i)
+    local f = farmen.liste[i]
+    local inhalt = not f.ok and "Fehlt" or f.an and "An" or sperre and "Gesperrt" or "Aus"
+    local farbe = not f.ok and colors.orange or not f.an and sperre and colors.gray or nil
+    return tostring(f.name), inhalt, f.an and "an" or "fehlt", function() farmBefehl("farm", not f.an, f.name) end, farbe
+  end)
+  knopf(win, 2, h, 10, "Alle an", sperre and colors.gray or colors.green, function() farmBefehl("alle", true) end)
+  knopf(win, 13, h, 10, "Alle aus", colors.red, function() farmBefehl("alle", false) end)
+  local zustand = not d.da and "Fehlt" or d.aktiv and "An" or "Aus"
+  local frage = d.aktiv and fragt("detector")
+  knopf(win, 24, h, 16, frage and "Alles aus?" or "Detector: " .. zustand,
+    frage and colors.red or not d.da and colors.gray or d.aktiv and colors.green or colors.red, function()
+      if not d.da then return end
+      -- Ausschalten stoppt auch alle Farmen, deshalb zweimal tippen
+      if d.aktiv and not bestaetigt("detector") then return end
+      farmBefehl("detector", not d.aktiv)
+    end)
+  knopf(win, b - 10, 1, 11, "Computer", colors.gray, function() ansicht, seite = "computer", 1 end)
+end
+
 local function farmenZeichnen(win, breite, h)
   ueberschrift(win, 2, breite - 2, "AKTIVE FARMEN")
   local rText, rFarbe = reaktorZeile()
@@ -593,7 +637,7 @@ local function zeichnen()
   win.setCursorPos(1, 1)
   win.write((" "):rep(b))
   win.setCursorPos(math.floor((b - 12) / 2) + 1, 1)
-  local titel = ansicht == "start" and "INFOZENTRALE" or ansicht == "scripts" and "SEITEN" or ansicht == "neues" and "NEUIGKEITEN" or "COMPUTER"
+  local titel = ansicht == "start" and "INFOZENTRALE" or ansicht == "scripts" and "SEITEN" or ansicht == "neues" and "NEUIGKEITEN" or ansicht == "farmen" and "FARMEN" or "COMPUTER"
   win.write((" "):rep(math.floor((12 - #titel) / 2)) .. titel)
   knoepfe = {}
   if ansicht == "start" then
@@ -609,6 +653,7 @@ local function zeichnen()
     end)
     if ansicht == "scripts" then scriptsSeite(win, b, h)
     elseif ansicht == "neues" then neuesSeite(win, b, h)
+    elseif ansicht == "farmen" then farmenSeite(win, b, h)
     else computerSeite(win, b, h) end
     win.setVisible(true)
     return
@@ -649,7 +694,9 @@ local function empfangen()
       -- andere Funknetze ignorieren
     elseif n.typ == "farmen" and type(n.an) == "table"
        and (not HAUPT_ID or id == HAUPT_ID) then
-      farmen = { an = n.an, gesamt = tonumber(n.gesamt) or 0, letzte = os.clock() }
+      farmen = { an = n.an, gesamt = tonumber(n.gesamt) or 0, letzte = os.clock(), id = id,
+        liste = type(n.liste) == "table" and n.liste or nil, sperre = n.sperre, detector = n.detector }
+      if ansicht == "farmen" then os.queueEvent("info_zeichnen") end
     elseif n.typ == "speicher" and type(n.voll) == "number"
        and type(n.max) == "number" and type(n.fluss) == "number" then
       funk = { wert = n, letzte = os.clock() }
