@@ -184,11 +184,29 @@ local function menue()
 end
 
 -- ---------- Ablauf ----------
+local function waehlen(nr)
+  if nr ~= 0 and not MUSTER[nr] then return end
+  wahl = nr
+  local f = fs.open(DATEI, "w")
+  f.write(tostring(wahl))
+  f.close()
+end
+
+-- Sagt dem Musik-Computer, welche Muster es gibt und welches laeuft
+local function melden()
+  local namen = {}
+  for i, m in ipairs(MUSTER) do namen[i] = m.name end
+  rednet.broadcast({ typ = "boden", muster = namen, wahl = wahl }, PROTOKOLL)
+end
+
 local function empfangen()
   while true do
     local _, n = rednet.receive(PROTOKOLL)
     if type(n) == "table" and type(n.hoehen) == "table" then
       musik = { laeuft = n.laeuft == true, hoehen = n.hoehen, letzte = os.clock() }
+    elseif type(n) == "table" and n.typ == "muster" and type(n.nr) == "number" then
+      waehlen(n.nr)
+      melden()
     end
   end
 end
@@ -203,18 +221,14 @@ end
 local function bedienen()
   while true do
     menue()
+    melden()
     local timer = os.startTimer(2)
     local event, a
     repeat
       event, a = os.pullEvent()
     until event == "char" or (event == "timer" and a == timer)
     local nr = event == "char" and tonumber(a)
-    if nr and (nr == 0 or MUSTER[nr]) then
-      wahl = nr
-      local f = fs.open(DATEI, "w")
-      f.write(tostring(wahl))
-      f.close()
-    end
+    if nr then waehlen(nr) end
   end
 end
 

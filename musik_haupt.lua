@@ -68,6 +68,10 @@ local function alleSpeaker()
   end)
   return liste
 end
+for _ = 1, 20 do  -- nach einem Server-Neustart melden sich die Boxen etwas spaeter
+  if #alleSpeaker() > 0 then break end
+  sleep(0.5)
+end
 if #alleSpeaker() == 0 then error("Kein Speaker gefunden!", 0) end
 
 -- Am Monitor abgeschaltete Boxen. Liegt in einer eigenen Datei, damit ein
@@ -281,17 +285,24 @@ end
 
 -- ---------- Reihenfolge der Lieder ----------
 local WIEDERHOLEN = { "aus", "alle", "eins" }
-local modus = { zufall = false, wdh = "alle" }
+local modus = { zufall = false, wdh = "alle", anwesend = 0 }  -- anwesend: Umkreis in Bloecken, 0 = aus
+local UMKREISE = { 0, 8, 16, 32 }
 local MODUS_DATEI = "musik_modus"
 if fs.exists(MODUS_DATEI) then
   local f = fs.open(MODUS_DATEI, "r")
-  local zufall, wdh = f.readAll():match("^(%a+) (%a+)$")
+  local zufall, wdh, anwesend = f.readAll():match("^(%a+) (%a+) ?(%d*)$")
   f.close()
-  modus = { zufall = zufall == "ja", wdh = wdh or "alle" }
+  modus = { zufall = zufall == "ja", wdh = wdh or "alle", anwesend = tonumber(anwesend) or 0 }
 end
 
 local function modusAendern(befehl)
   if befehl == "zufall" then modus.zufall = not modus.zufall
+  elseif befehl == "anwesend" then
+    local naechster = 1
+    for i, umkreis in ipairs(UMKREISE) do
+      if umkreis == modus.anwesend then naechster = i % #UMKREISE + 1 end
+    end
+    modus.anwesend = UMKREISE[naechster]
   else
     for i, name in ipairs(WIEDERHOLEN) do
       if name == modus.wdh then
@@ -301,7 +312,7 @@ local function modusAendern(befehl)
     end
   end
   local f = fs.open(MODUS_DATEI, "w")
-  f.write((modus.zufall and "ja " or "nein ") .. modus.wdh)
+  f.write((modus.zufall and "ja " or "nein ") .. modus.wdh .. " " .. modus.anwesend)
   f.close()
 end
 
@@ -374,6 +385,90 @@ local function lesen(datei, von)
   end
   return nil
 end
+
+-- ---------- Weiterspielen nach einem Neustart ----------
+local STAND_DATEI = "musik_stand"
+local amSpielen = false   -- true, solange ein Lied laeuft oder pausiert ist
+local autoPause = false   -- true, wenn pausiert wurde, weil niemand da ist
+local fortsetzen = nil    -- { schluessel, pos, art, bis } direkt nach dem Start
+if fs.exists(STAND_DATEI) then
+  local f = fs.open(STAND_DATEI, "r")
+  local art, pos, schluessel = f.readAll():match("^(%a+) (%d+) (.+)$")
+  f.close()
+  -- Die Speicher-Computer brauchen einen Moment, bis sie sich melden
+  if art then fortsetzen = { schluessel = schluessel, pos = tonumber(pos), art = art, bis = os.clock() + 60 } end
+end
+
+local function standSpeichern()
+  if not amSpielen then return end
+  local art = autoPause and "auto" or pausiert and "pause" or "laeuft"
+  local f = fs.open(STAND_DATEI, "w")
+  f.write(art .. " " .. math.floor(position()) .. " " .. LIEDER[auswahl].schluessel)
+  f.close()
+end
+
+-- true, wenn das Lied von vorhin wieder da ist und weiterlaufen kann
+local function fortsetzenPruefen()
+  if not fortsetzen then return false end
+  for i, lied in ipairs(LIEDER) do
+    if lied.schluessel == fortsetzen.schluessel and vollstaendig(lied) then
+      liedSetzen(i)
+      beginn = math.max(0, math.min(dauer - 1, fortsetzen.pos))
+      pausiert = fortsetzen.art ~= "laeuft"
+      autoPause = fortsetzen.art == "auto"
+      fortsetzen = nil
+      return true
+    end
+  end
+  if os.clock() > fortsetzen.bis then fortsetzen = nil end
+  return false
+end
+
+-- ---------- Anwesenheit ----------
+local WARTEN = 10        -- Sekunden ohne Spieler bis zur Pause
+local da, leerSeit = nil, nil
+local autoWunsch = nil   -- "an" oder "aus", bis es erledigt ist
+
+local function detectorFinden()
+  local d = peripheral.find("playerDetector") or peripheral.find("player_detector")
+  return d and d.getPlayersInRange and d or nil
+end
+
+-- Laeuft nebenher und meldet, wenn jemand kommt oder alle weg sind
+local function anwesenheit()
+  while true do
+    if modus.anwesend == 0 then da, leerSeit, autoWunsch = nil, nil, nil
+    else
+      local d = detectorFinden()
+      local ok, spieler = false, nil
+      if d then ok, spieler = pcall(d.getPlayersInRange, modus.anwesend) end
+      if ok and type(spieler) == "table" then
+        if next(spieler) then
+          leerSeit = nil
+          if da == false then autoWunsch = "an" end
+          da = true
+        else
+          leerSeit = leerSeit or os.clock()
+          if da ~= false and os.clock() - leerSeit >= WARTEN then
+            da = false
+            autoWunsch = "aus"
+          end
+        end
+      end
+    end
+    if autoWunsch then os.queueEvent("musik_auto") end
+    sleep(1)
+  end
+end
+
+-- ---------- Tanzboden ----------
+local boden = nil  -- { muster, wahl, letzte }
+local function bodenMerken(n)
+  if type(n) == "table" and n.typ == "boden" and type(n.muster) == "table" then
+    boden = { muster = n.muster, wahl = n.wahl, letzte = os.clock() }
+  end
+end
+local function bodenDa() return boden and os.clock() - boden.letzte < 8 end
 
 -- Laedt immer einige Sekunden voraus, damit die Musik nicht stockt
 local VORRAT = 6
@@ -806,7 +901,7 @@ end
 
 local KNOPF = 10  -- Breite der Knoepfe LEISER und LAUTER
 local monB, monH = 0, 0
-local ansicht = "player"  -- oder "settings", "boxen", "zuordnen", "visu", "lieder", "reboot"
+local ansicht = "player"  -- oder "settings", "boxen", "zuordnen", "visu", "lieder", "reboot", "tanz"
 local zuordnung = nil     -- laufende Zuordnung: { karte, nr, anzahl }
 
 -- Auf der Boxen-Seite hat jede Box ein Feld am Rand, auf ihrer Hoehe
@@ -823,19 +918,19 @@ end
 local KNOEPFE = { "b", "rueck", "start", "s", "vor", "n" }
 local function knopfX(i) return math.floor((monB - 47) / 2) + 1 + (i - 1) * 8 end
 
--- Lage der Felder im Visualizer-Menue: zwei Spalten, je 2 Zeilen hoch
-local function visuFeld(i)
+-- Lage der Felder in den Auswahl-Menues: zwei Spalten, je 2 Zeilen hoch
+local function visuFeld(i, anzahl)
   local breite = math.floor((monB - 4) / 2)
-  local reihen = math.ceil(#VISUALIZER / 2)
+  local reihen = math.ceil((anzahl or #VISUALIZER) / 2)
   local spalte = i > reihen and 1 or 0
   return 2 + spalte * (breite + 2), 3 + (i - 1 - spalte * reihen) * 3, breite
 end
 
--- Settings-Menue: 6 Felder in zwei Spalten, je 4 Zeilen hoch
-local SETTINGS = { "visu", "boxen", "lieder", "zufall", "wdh", "reboot" }
+-- Settings-Menue: 8 Felder in zwei Spalten, je 3 Zeilen hoch
+local SETTINGS = { "visu", "boxen", "lieder", "tanz", "zufall", "wdh", "anwesend", "reboot" }
 local function settingsFeld(i)
   local breite = math.floor((monB - 4) / 2)
-  return 2 + (i - 1) % 2 * (breite + 2), 3 + math.floor((i - 1) / 2) * 5, breite
+  return 2 + (i - 1) % 2 * (breite + 2), 3 + math.floor((i - 1) / 2) * 4, breite
 end
 
 -- Liederliste: 7 Lieder pro Seite, jedes 2 Zeilen hoch
@@ -884,10 +979,18 @@ end
 local function eingabe(event, a, x, y)
   if event == "rednet_message" then
     if y == FERN then return fernBefehl(a, x) end
+    if y == "tanznetz" then bodenMerken(x) end
+  elseif event == "musik_auto" and autoWunsch then
+    local wunsch = autoWunsch
+    autoWunsch = nil
+    return "auto_" .. wunsch
   elseif event == "char" then
     a = a:lower()
     if ansicht == "settings" then
       return (a == "e" or a == "x") and "zurueck" or SETTINGS[tonumber(a)]
+    elseif ansicht == "tanz" then
+      if tonumber(a) then return "bodenwahl", tonumber(a) end
+      return a == "x" and "zurueck" or nil
     elseif ansicht == "reboot" then
       return a == "j" and "neustart" or "zurueck"
     end
@@ -915,9 +1018,17 @@ local function eingabe(event, a, x, y)
   elseif event == "monitor_touch" and ansicht == "settings" then
     for i, befehl in ipairs(SETTINGS) do
       local fx, fy, breite = settingsFeld(i)
-      if x >= fx and x < fx + breite and y >= fy and y <= fy + 3 then return befehl end
+      if x >= fx and x < fx + breite and y >= fy and y <= fy + 2 then return befehl end
     end
     return y >= monH - 1 and "zurueck" or nil
+  elseif event == "monitor_touch" and ansicht == "tanz" then
+    if y >= monH - 1 then return "zurueck" end
+    local anzahl = bodenDa() and #boden.muster + 1 or 0
+    for i = 1, anzahl do
+      local fx, fy, breite = visuFeld(i, anzahl)
+      if x >= fx and x < fx + breite and y >= fy and y <= fy + 1 then return "bodenwahl", i - 1 end
+    end
+    return nil
   elseif event == "monitor_touch" and ansicht == "reboot" then
     if y < 10 or y > 13 then return nil end
     return x <= monB / 2 and "neustart" or "zurueck"
@@ -963,8 +1074,15 @@ end
 
 -- Oeffnet oder schliesst die Boxen-Seite, true = eine Box wurde umgeschaltet
 local function boxenBefehl(befehl, wert, still)
-  if befehl == "settings" or befehl == "reboot" or befehl == "boxen" then ansicht = befehl
+  if befehl == "settings" or befehl == "reboot" or befehl == "boxen" or befehl == "tanz" then
+    ansicht = befehl
+  elseif befehl == "bodenwahl" then
+    if bodenDa() and wert >= 0 and wert <= #boden.muster then
+      boden.wahl = wert  -- sofort anzeigen, der Boden bestaetigt es gleich
+      rednet.broadcast({ typ = "muster", nr = wert }, "tanznetz")
+    end
   elseif befehl == "neustart" then
+    standSpeichern()
     stoppen()
     os.reboot()
   elseif befehl == "visu" then ansicht = "visu"
@@ -972,7 +1090,7 @@ local function boxenBefehl(befehl, wert, still)
     ansicht = "lieder"
     seite = math.ceil(auswahl / PRO_SEITE)
   elseif befehl == "seite" then seite = (seite - 1 + wert) % seiten() + 1
-  elseif befehl == "zufall" or befehl == "wdh" then modusAendern(befehl)
+  elseif befehl == "zufall" or befehl == "wdh" or befehl == "anwesend" then modusAendern(befehl)
   elseif befehl == "visuwahl" then
     visuWaehlen(wert)
     ansicht = "player"
@@ -994,16 +1112,21 @@ local function settingsSeite(text, mitte, b, h)
     { "VISUALIZER", VISUALIZER[visu].name, colors.blue },
     { "BOXEN", #speakerListe() .. " von " .. #alleSpeaker() .. " an", colors.blue },
     { "LIEDER", LIEDER[auswahl].titel, colors.blue },
+    { "TANZBODEN", bodenDa() and (boden.muster[boden.wahl] or "Automatisch") or "nicht verbunden",
+      bodenDa() and colors.blue or colors.gray },
     { "ZUFALL", modus.zufall and "AN" or "AUS", modus.zufall and colors.green or colors.gray },
     { "WIEDERHOLEN", modus.wdh:upper(), modus.wdh ~= "aus" and colors.green or colors.gray },
+    { "NUR WENN JEMAND DA IST", modus.anwesend == 0 and "AUS" or not detectorFinden() and "kein Detector"
+        or "im Umkreis von " .. modus.anwesend, modus.anwesend == 0 and colors.gray
+        or detectorFinden() and colors.green or colors.orange },
     { "REBOOT", "Computer neu starten", colors.red },
   }
   for i, f in ipairs(felder) do
     local x, y, breite = settingsFeld(i)
-    for k = 0, 3 do text(x, y + k, (" "):rep(breite), nil, f[3]) end
+    for k = 0, 2 do text(x, y + k, (" "):rep(breite), nil, f[3]) end
     for k = 1, 2 do
       local inhalt = f[k]:sub(1, breite)
-      text(x + math.floor((breite - #inhalt) / 2), y + k, inhalt, colors.white, f[3])
+      text(x + math.floor((breite - #inhalt) / 2), y + k - 1, inhalt, colors.white, f[3])
     end
   end
   mitte(h, "  ZURUECK  ", colors.white, colors.gray)
@@ -1013,7 +1136,7 @@ local function rebootSeite(text, mitte, b, h)
   text(1, 1, (" "):rep(b), nil, colors.purple)
   mitte(1, "REBOOT", colors.white, colors.purple)
   mitte(5, "Musik-Computer neu starten?", colors.yellow)
-  mitte(7, "Die Musik geht dabei aus.", colors.lightGray)
+  mitte(7, "Die Musik spielt danach weiter.", colors.lightGray)
   local breite = math.floor(b / 2) - 3
   for y = 10, 13 do
     text(3, y, (" "):rep(breite), nil, colors.red)
@@ -1021,6 +1144,26 @@ local function rebootSeite(text, mitte, b, h)
   end
   text(3 + math.floor((breite - 2) / 2), 11, "JA", colors.white, colors.red)
   text(b - breite - 1 + math.floor((breite - 4) / 2), 11, "NEIN", colors.white, colors.green)
+end
+
+local function tanzSeite(text, mitte, b, h)
+  text(1, 1, (" "):rep(b), nil, colors.purple)
+  mitte(1, "TANZBODEN", colors.white, colors.purple)
+  if bodenDa() then
+    local anzahl = #boden.muster + 1
+    for i = 1, anzahl do
+      local x, y, breite = visuFeld(i, anzahl)
+      local an = boden.wahl == i - 1
+      local farbe = an and colors.green or colors.gray
+      for k = 0, 1 do text(x, y + k, (" "):rep(breite), nil, farbe) end
+      text(x + 1, y, (i - 1 .. ") " .. (boden.muster[i - 1] or "Automatisch")):sub(1, breite - 1), colors.white, farbe)
+      if an then text(x + 1, y + 1, "   ausgewaehlt", colors.white, farbe) end
+    end
+  else
+    mitte(6, "Kein Tanzboden gefunden", colors.orange)
+    mitte(8, "Ist sein Computer an und verbunden?", colors.lightGray)
+  end
+  mitte(h, "  ZURUECK  ", colors.white, colors.blue)
 end
 
 local function liederSeite(text, mitte, b, h)
@@ -1129,13 +1272,14 @@ local function zeichnen(spielt)
     elseif ansicht == "lieder" then liederSeite(text, mitte, b, h)
     elseif ansicht == "settings" then settingsSeite(text, mitte, b, h)
     elseif ansicht == "reboot" then rebootSeite(text, mitte, b, h)
+    elseif ansicht == "tanz" then tanzSeite(text, mitte, b, h)
     else boxenSeite(text, mitte, b, h) end
     win.setVisible(true)
     return
   end
   text(1, 1, (" "):rep(b), nil, colors.purple)
   text(1, 1, " Settings ", colors.white, colors.gray)
-  mitte(1, pausiert and "PAUSE" or spielt and "JETZT LAEUFT" or "MUSIK-PLAYER", colors.white, colors.purple)
+  mitte(1, pausiert and (autoPause and "NIEMAND DA" or "PAUSE") or spielt and "JETZT LAEUFT" or "MUSIK-PLAYER", colors.white, colors.purple)
   mitte(3, LIEDER[auswahl].titel, colors.yellow)
 
   local oben, platz = 5, h - 11
@@ -1197,6 +1341,7 @@ local function anzeigen()
     zeichnen(true)
     tanzSenden(startzeit ~= nil)
     if runde % 10 == 0 then fernSenden(true) end
+    if runde % 50 == 0 then standSpeichern() end
     runde = runde + 1
     sleep(0.1)
   end
@@ -1223,6 +1368,13 @@ local function bedienen()
     elseif befehl == "start" then  -- Pause oder weiter, an derselben Stelle
       beginn = pos
       pausiert = not pausiert
+      autoPause = false
+      weiter = true
+      break
+    elseif befehl == "auto_aus" and not pausiert or befehl == "auto_an" and autoPause then
+      beginn = pos
+      pausiert = befehl == "auto_aus"
+      autoPause = pausiert
       weiter = true
       break
     elseif befehl == "n" then
@@ -1320,12 +1472,16 @@ while true do
   print("+ = Lauter      - = Leiser  (" .. math.floor(STUFEN[stufe] * 100 + 0.5) .. "%)")
 
   local warte = os.startTimer(2)  -- damit die Fernbedienung den Stand bekommt
-  local event, a, x, y = os.pullEvent()
+  local event, a, x, y
+  parallel.waitForAny(function() event, a, x, y = os.pullEvent() end, anwesenheit)
   os.cancelTimer(warte)
   local befehl, wert = eingabe(event, a, x, y)
   boxenBefehl(befehl, wert, true)
   if befehl == "zuordnen" then ansicht = "zuordnen" end
-  local start = befehl == "start"
+  local start = befehl == "start" or befehl == "auto_an"
+  if befehl == "s" or befehl == "n" or befehl == "b" or befehl == "lied" or befehl == "start" then
+    fortsetzen = nil  -- wer selbst etwas drueckt, will nicht das alte Lied
+  end
   if befehl == "+" then lauter(1)
   elseif befehl == "-" then lauter(-1)
   elseif befehl == "s" then stoppen()
@@ -1341,17 +1497,24 @@ while true do
     warAn = an
   end
 
+  if fortsetzenPruefen() then start = true end
+
   if start and vollstaendig() and #speakerListe() > 0 then
     print("Spielt...")
+    amSpielen = true
     repeat
       weiter, zuEnde = false, false
       startzeit, stuecke, hoehen, spitze = nil, {}, {}, 0.01
       if beginn == 0 then verlauf = {} end
       vorrat, allesGeladen, bereit, fehler = {}, false, {}, nil
-      if pausiert then parallel.waitForAny(anzeigen, bedienen)
-      else parallel.waitForAny(abspielen, laden, anzeigen, bedienen) end
+      if pausiert then parallel.waitForAny(anzeigen, bedienen, anwesenheit)
+      else parallel.waitForAny(abspielen, laden, anzeigen, bedienen, anwesenheit) end
       if zuEnde and not weiter then weiter = naechstesLied(true) end
+      if not pausiert then autoPause = false end
     until not weiter or not vollstaendig()
+    amSpielen, autoPause = false, false
+    -- Bei einem Ausfall (Server faehrt herunter) bleibt der Stand erhalten
+    if not fehler and fs.exists(STAND_DATEI) then fs.delete(STAND_DATEI) end
     stuecke = {}
     warAn = redstone.getInput(REDSTONE)
   end

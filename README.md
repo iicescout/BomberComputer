@@ -30,6 +30,11 @@ Zum Wechseln: `delete updater_wahl` und `reboot`.
 Eigene Einstellungen bleiben auf dem Computer und werden von Updates nicht überschrieben:
 `farmen_config` (Farmen und Relays) und `detector_spieler` (Spielernamen).
 
+## Musik nur, wenn jemand da ist
+
+Einen Player Detector (Advanced Peripherals) per Wired Modem an den Musik-Computer anschließen
+und in den Settings den Umkreis einstellen (8, 16 oder 32 Blöcke).
+
 ## Eigene Lieder hinzufügen
 
 1. Musikdatei am PC auf `konverter/Lied umwandeln.bat` ziehen (benötigt [uv](https://docs.astral.sh/uv)).
