@@ -33,7 +33,7 @@ Eigene Einstellungen bleiben auf dem Computer und werden von Updates nicht über
 ## Musik nur, wenn jemand da ist
 
 Einen Player Detector (Advanced Peripherals) per Wired Modem an den Musik-Computer anschließen
-und in den Settings den Umkreis einstellen (8, 16 oder 32 Blöcke).
+und in den Settings den Umkreis einstellen (8, 16, 32 oder 64 Blöcke).
 
 ## Eigene Lieder hinzufügen
 

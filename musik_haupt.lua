@@ -286,7 +286,7 @@ end
 -- ---------- Reihenfolge der Lieder ----------
 local WIEDERHOLEN = { "aus", "alle", "eins" }
 local modus = { zufall = false, wdh = "alle", anwesend = 0 }  -- anwesend: Umkreis in Bloecken, 0 = aus
-local UMKREISE = { 0, 8, 16, 32 }
+local UMKREISE = { 0, 8, 16, 32, 64 }
 local MODUS_DATEI = "musik_modus"
 if fs.exists(MODUS_DATEI) then
   local f = fs.open(MODUS_DATEI, "r")
@@ -425,7 +425,7 @@ local function fortsetzenPruefen()
 end
 
 -- ---------- Anwesenheit ----------
-local WARTEN = 10        -- Sekunden ohne Spieler bis zur Pause
+local WARTEN = 3         -- Sekunden ohne Spieler bis zur Pause
 local da, leerSeit = nil, nil
 local autoWunsch = nil   -- "an" oder "aus", bis es erledigt ist
 
