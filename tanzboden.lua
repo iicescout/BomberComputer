@@ -207,6 +207,9 @@ local function empfangen()
     elseif type(n) == "table" and n.typ == "muster" and type(n.nr) == "number" then
       waehlen(n.nr)
       melden()
+    elseif type(n) == "table" and n.typ == "neustart" and os.clock() > 10 then
+      -- Kurz nach dem eigenen Start nicht noch einmal, z.B. nach einem Server-Neustart
+      os.reboot()
     end
   end
 end

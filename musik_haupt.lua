@@ -1445,6 +1445,8 @@ end
 -- ---------- Hauptschleife ----------
 local warAn = redstone.getInput(REDSTONE)
 liederLaden()
+-- Der Tanzboden startet mit neu, egal wodurch dieser Computer neu gestartet wurde
+if rednet.isOpen() then rednet.broadcast({ typ = "neustart" }, "tanznetz") end
 
 while true do
   beginn, startzeit, pausiert = 0, nil, false
