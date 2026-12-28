@@ -1,0 +1,159 @@
+-- SPEICHER-COMPUTER am Energy Pylon (als startup.lua speichern)
+-- ===== HIER ANPASSEN =====
+-- Energy Detectors, mehrere so: { "energyDetector_0", "energyDetector_2" }
+local INPUT  = { "energyDetector_0" }  -- in der Leitung ZUM Speicher
+local OUTPUT = { "energyDetector_1" }  -- in der Leitung VOM Speicher weg
+local EINHEIT = "FE"                   -- oder "RF" oder "OP", ist alles dasselbe
+-- =========================
+
+local PROTOKOLL = "farmnetz"
+local DATEI = "speicher_stand"
+
+peripheral.find("modem", rednet.open)
+if not rednet.isOpen() then error("Kein Modem gefunden!", 0) end
+
+-- Genaue Werte gibt es nur mit neueren Versionen von Draconic Evolution
+local function speicherLesen()
+  local p = peripheral.find("draconic_rf_storage")
+  if p then
+    local ok, w = pcall(function()
+      local w = { voll = p.getEnergyStored(), max = p.getMaxEnergyStored() }
+      if p.getInputPerTick and p.getOutputPerTick then
+        w.rein, w.raus = p.getInputPerTick(), p.getOutputPerTick()
+      end
+      return w
+    end)
+    if ok then return w end
+  end
+  return { voll = 0, max = 0, unbekannt = true }
+end
+
+-- Summe aller Detectors, geglaettet ueber die letzten 5 Messungen
+local function messer(liste)
+  local verlauf = {}
+  return function()
+    local summe, gefunden = 0, false
+    for _, name in ipairs(liste) do
+      local ok, rate = pcall(peripheral.call, name, "getTransferRate")
+      if ok and type(rate) == "number" then
+        summe, gefunden = summe + rate, true
+      end
+    end
+    if not gefunden then
+      verlauf = {}
+      return nil
+    end
+    table.insert(verlauf, summe)
+    if #verlauf > 5 then table.remove(verlauf, 1) end
+    local gesamt = 0
+    for _, v in ipairs(verlauf) do gesamt = gesamt + v end
+    return gesamt / #verlauf
+  end
+end
+
+local inputLesen, outputLesen = messer(INPUT), messer(OUTPUT)
+
+-- ---------- Mitgezaehlter Speicherstand ----------
+local stand = nil      -- nil = es wurde noch kein Startwert eingegeben
+local eingabe = false  -- true, solange der Startwert getippt wird
+
+if fs.exists(DATEI) then
+  local f = fs.open(DATEI, "r")
+  stand = tonumber(f.readAll())
+  f.close()
+end
+
+local function speichern()
+  if not stand then return end
+  local f = fs.open(DATEI, "w")
+  f.write(string.format("%.0f", stand))
+  f.close()
+end
+
+local FAKTOR = { tsd = 1e3, mio = 1e6, mrd = 1e9, bio = 1e12, brd = 1e15, trio = 1e18 }
+
+-- Versteht "5,2 Bio", "5.2e12" und "5.200.000.000.000"
+local function zahlLesen(text)
+  text = text:lower():gsub("%s", "")
+  local zahl, wort = text:match("^([%d.,]+)(%a+)$")
+  if zahl and FAKTOR[wort] then
+    local n = tonumber((zahl:gsub(",", ".")))
+    return n and n * FAKTOR[wort]
+  end
+  if text:find("e") then return tonumber((text:gsub(",", "."))) end
+  return tonumber((text:gsub("[.,]", "")))
+end
+
+local function rate(wert)
+  return wert and string.format("%.0f ", wert) .. EINHEIT .. "/t" or "kein Detector"
+end
+
+local function messen()
+  local letzte, runden = os.clock(), 0
+  while true do
+    local w = speicherLesen()
+    w.rein = inputLesen() or w.rein
+    w.raus = outputLesen() or w.raus
+    w.fluss = (w.rein or 0) - (w.raus or 0)
+    w.typ = "speicher"
+
+    -- 20 Ticks pro Sekunde, nur zaehlen wenn beide Detectors da sind
+    local jetzt = os.clock()
+    if stand and w.rein and w.raus then
+      stand = math.max(0, stand + w.fluss * (jetzt - letzte) * 20)
+    end
+    letzte = jetzt
+    if w.unbekannt and stand then
+      w.voll, w.unbekannt, w.geschaetzt = stand, nil, true
+    end
+    rednet.broadcast(w, PROTOKOLL)
+
+    runden = runden + 1
+    if runden % 10 == 0 then speichern() end
+
+    if not eingabe then
+      term.clear()
+      term.setCursorPos(1, 1)
+      print("=== Speicher-Sender ===")
+      print("Gespeichert: " .. (w.unbekannt and "Startwert fehlt"
+        or string.format("%.4g ", w.voll) .. EINHEIT))
+      print("Input:  " .. rate(w.rein))
+      print("Output: " .. rate(w.raus))
+      print("")
+      print("Taste S = Speicherstand eingeben")
+      print("")
+      print("Gefundene Energy Detectors:")
+      for _, name in ipairs(peripheral.getNames()) do
+        if peripheral.getType(name) == "energyDetector" then print(" " .. name) end
+      end
+    end
+    sleep(1)
+  end
+end
+
+local function tasten()
+  while true do
+    local _, zeichen = os.pullEvent("char")
+    if zeichen:lower() == "s" then
+      eingabe = true
+      term.clear()
+      term.setCursorPos(1, 1)
+      print("Wie viel zeigt der Energiekern an?")
+      print("Beispiele: 5,2 Bio oder 5.2e12")
+      print("(Tsd, Mio, Mrd, Bio, Brd, Trio)")
+      write("> ")
+      local n = zahlLesen(read())
+      if n then
+        stand = n
+        speichern()
+        print("Gespeichert!")
+      else
+        print("Das war keine gueltige Zahl.")
+      end
+      sleep(1.5)
+      eingabe = false
+    end
+  end
+end
+
+parallel.waitForAny(messen, tasten)
