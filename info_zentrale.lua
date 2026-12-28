@@ -157,13 +157,14 @@ local function holen(adresse, kopf)
   return inhalt
 end
 
--- Schaut alle 10 Minuten nach, ob es im Projekt etwas Neues gibt
+-- Schaut alle 2 Minuten nach, ob es im Projekt etwas Neues gibt
 local function projektPruefen()
   local roh = "https://raw.githubusercontent.com/" .. PROJEKT .. "/"
   while true do
-    local nummer = holen("https://api.github.com/repos/" .. PROJEKT .. "/commits/main",
-      { Accept = "application/vnd.github.sha" })
-    nummer = nummer and nummer:match("^%x+$")
+    -- Dieselbe Abfrage, die auch git benutzt: ohne Limit und immer aktuell
+    local nummer = holen("https://github.com/" .. PROJEKT .. "/info/refs?service=git-upload-pack")
+    nummer = nummer and nummer:match("(%x+) refs/heads/main")
+    nummer = nummer and #nummer >= 40 and nummer:sub(-40) or nil
     if nummer ~= stand or #scripts == 0 then
       local liste = holen(roh .. (nummer or "main") .. "/liste.txt")
       if liste then
@@ -180,7 +181,7 @@ local function projektPruefen()
         if alles then stand = nummer end  -- sonst beim naechsten Mal noch einmal
       end
     end
-    sleep(600)
+    sleep(120)
   end
 end
 

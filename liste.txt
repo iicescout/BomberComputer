@@ -8,4 +8,3 @@ schilder_zentrale
 info_zentrale
 energy_verbinder_info
 farm_haupt
-player_detector

@@ -23,12 +23,12 @@ end
 -- genauen Versionsnummer kommt immer die richtige. Klappt das nicht, bleibt "main".
 local function standHolen()
   if not http then return end
-  local antwort = http.get("https://api.github.com/repos/" .. PROJEKT .. "/commits/main",
-    { Accept = "application/vnd.github.sha" })
+  -- Dieselbe Abfrage, die auch git benutzt: ohne Limit und immer aktuell
+  local antwort = http.get("https://github.com/" .. PROJEKT .. "/info/refs?service=git-upload-pack")
   if not antwort then return end
-  local nummer = antwort.readAll():match("^%x+$")
+  local nummer = antwort.readAll():match("(%x+) refs/heads/main")
   antwort.close()
-  if nummer and #nummer == 40 then stand = nummer end
+  if nummer and #nummer >= 40 then stand = nummer:sub(-40) end  -- davor steht noch die Laenge
 end
 
 local function herunterladen(datei)
@@ -111,7 +111,7 @@ local function aktualisieren(name)
   print("Update installiert!")
 end
 
--- Der Updater haelt sich auch selbst aktuell (gilt ab dem naechsten Start)
+-- Der Updater haelt sich auch selbst aktuell
 local function selbstAktualisieren()
   if shell.getRunningProgram() ~= "startup.lua" then return end
   local neu = herunterladen("updater.lua")
@@ -119,6 +119,11 @@ local function selbstAktualisieren()
      and neu ~= lesen("startup.lua") then
     schreiben("startup.lua", neu)
     print("Updater erneuert.")
+    -- Gleich mit dem neuen weitermachen, aber nur wenn er wirklich gespeichert ist
+    if lesen("startup.lua") == neu then
+      sleep(1)
+      os.reboot()
+    end
   end
 end
 
