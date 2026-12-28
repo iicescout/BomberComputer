@@ -430,6 +430,11 @@ end
 
 -- Was sich geaendert hat. Zeilen ohne "-" sind Ueberschriften
 local function neuesSeite(win, b, h)
+  local uhr = os.date("%d.%m.%Y %H:%M") .. " Uhr"
+  win.setCursorPos(b - #uhr, 1)
+  win.setBackgroundColor(colors.blue)
+  win.setTextColor(colors.white)
+  win.write(uhr)
   local zeilen = {}
   for _, zeile in ipairs(neues) do
     local einzug = zeile:sub(1, 1) == "-" and "  " or ""

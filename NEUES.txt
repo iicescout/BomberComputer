@@ -1,4 +1,8 @@
-28.12.2026 Schneller, mehr Platz, mehrere Reaktoren
+28.12.2026 09:49 Uhr  Datum und Uhrzeit
+- Jede Neuigkeit zeigt, wann sie dazugekommen ist
+- Oben rechts steht auf dieser Seite die aktuelle Zeit
+
+28.12.2026 09:46 Uhr  Schneller, mehr Platz, mehrere Reaktoren
 - Computer starten schneller, wenn es nichts Neues gibt
 - Der Updater braucht auf vollen Speichern viel weniger Platz
 - Lager: Items mit mehreren Varianten werden richtig gezaehlt
@@ -7,11 +11,11 @@
 - Mehrere Reaktoren werden mit Namen unterschieden
 - Neu: diese Seite
 
-28.12.2026 Lageruebersicht fuer AE2
+28.12.2026 09:25 Uhr  Lageruebersicht fuer AE2
 - Zeigt Mengen, Mod und Zustand fast in Echtzeit
 - Bestellt auf Wunsch selbst Nachschub
 
-28.12.2026 Stabiler und sicherer
+28.12.2026 08:44 Uhr  Stabiler und sicherer
 - Abgestuerzte Scripts starten von selbst neu
 - Fehlerhafte Updates werden zurueckgenommen
 - Passwort fuer Funkbefehle (freiwillig)
