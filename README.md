@@ -1,11 +1,11 @@
-# ComputerCraft-Scripts
+# BomberComputer
 
 Scripts für CC:Tweaked (Minecraft 1.20.1, Project Infinity).
 
 ## Einen Computer einrichten
 
 ```
-wget https://raw.githubusercontent.com/iicescout/computercraft/main/updater.lua startup.lua
+wget https://raw.githubusercontent.com/iicescout/BomberComputer/main/updater.lua startup.lua
 reboot
 ```
 

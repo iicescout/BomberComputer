@@ -1,7 +1,7 @@
 -- UPDATER FUER ALLE COMPUTER (als startup.lua speichern)
 -- Fragt beim ersten Start, welches Script dieser Computer ausfuehren soll.
 -- Danach holt er bei jedem Start die neueste Version von GitHub.
-local ADRESSE = "https://raw.githubusercontent.com/iicescout/computercraft/main/"
+local ADRESSE = "https://raw.githubusercontent.com/iicescout/BomberComputer/main/"
 local WAHL_DATEI = "updater_wahl"
 
 local function lesen(datei)
