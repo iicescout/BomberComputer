@@ -1,11 +1,15 @@
 -- FUSIONSREAKTOR-REGLER fuer Better Fusion Reactor (Mekanism)
 -- Computer direkt oder per Wired Modem an den Reactor Logic Adapter anschliessen
 -- (am Port gibt es die noetigen Funktionen nicht), ein Monitor ist freiwillig.
--- Haelt die Reaktivitaet (CR) von selbst am Zielwert (TR).
+-- Haelt die Reaktivitaet (CR) von selbst am Zielwert (TR) und passt die
+-- Einspritzrate an Brennstoff und Fehlerlevel (ER) an.
 -- ===== HIER ANPASSEN =====
 local NAME = "FUSIONSREAKTOR"  -- Ueberschrift auf dem Monitor
 local TOLERANZ = 1             -- ab diesem Abstand zwischen CR und TR wird nachgeregelt
 local WARN_FEHLER = 50         -- Prozent Fehlerlevel (ER), ab dem gewarnt wird
+local RATE_AUTO = true         -- false = Einspritzrate nur anzeigen, nicht aendern
+local RATE_MIN = 20            -- kleinste Einspritzrate
+local RATE_MAX = 500           -- groesste Einspritzrate, mehr als 500 erlaubt der Mod nicht
 -- =========================
 
 -- Eine Aenderung laeuft im Mod ueber 100 Ticks, vorher nimmt er keine neue an
@@ -89,6 +93,80 @@ local function regeln()
       end
     end
     sleep(pause)
+  end
+end
+
+-- ---------- Einspritzrate ----------
+local RATE_PAUSE = 30     -- Sekunden zwischen zwei Erhoehungen, das Plasma reagiert langsam
+local MERKEN = 1800       -- so lange gilt eine Rate, die zu hoch war, als Obergrenze
+local ER_RUHIG = 8        -- nur erhoehen, wenn ER die ganze Zeit darunter blieb
+local ER_HOCH = 15        -- ab hier senken
+local ER_NOT = 30         -- ab hier sofort auf die kleinste Rate
+local RUHE_PLASMA = 3.2e9 -- ruhigster Punkt, kaelter wird die Regelung wieder schwerer
+local rateInfo = ""       -- Anzeige hinter der Rate
+
+local function gerade(n) return math.max(RATE_MIN, math.min(RATE_MAX, math.floor(n / 2) * 2)) end
+
+local function rateRegeln()
+  local grenze, grenzeBis = RATE_MAX, 0
+  local seit, fehlerSpitze, tankTief = os.clock(), 0, 1  -- seit der letzten Aenderung
+  local gesenkt = -100
+
+  while true do
+    sleep(0.25)
+    local p = reaktorFinden()
+    local effizienz = p and wert(p, "getEfficiency")
+    local rate = p and wert(p, "getInjectionRate")
+    local fehler = p and wert(p, "getErrorLevel")
+    local deuterium = p and wert(p, "getDeuteriumFilledPercentage")
+    local tritium = p and wert(p, "getTritiumFilledPercentage")
+    local jetzt = os.clock()
+
+    local function setzen(neu, info)
+      neu = gerade(neu)
+      if neu ~= rate and not pcall(p.setInjectionRate, neu) then
+        rateInfo = "Fehler"
+        return
+      end
+      rateInfo = info
+      seit, fehlerSpitze, tankTief = jetzt, 0, 1
+    end
+    local function senken(faktor, info)
+      grenze, grenzeBis = math.max(RATE_MIN, rate * 0.94), jetzt + MERKEN
+      gesenkt = jetzt
+      setzen(rate * faktor, info)
+    end
+
+    if not (effizienz and rate and fehler and deuterium and tritium and p.setInjectionRate) then
+      rateInfo = ""
+    elseif effizienz <= 0 then
+      -- Reaktor aus: Rate zum Zuenden in Ruhe lassen
+      rateInfo = ""
+      seit, fehlerSpitze, tankTief = jetzt, 0, 1
+    else
+      local tank = math.min(deuterium, tritium)
+      fehlerSpitze, tankTief = math.max(fehlerSpitze, fehler), math.min(tankTief, tank)
+      if jetzt >= grenzeBis then grenze = RATE_MAX end
+
+      if rate < RATE_MIN or rate > RATE_MAX or rate % 2 ~= 0 then
+        setzen(rate, "")
+      elseif tank < 0.25 and rate > RATE_MIN then
+        senken(0.6, "Tank leer")
+      elseif tank < 0.5 and rate > RATE_MIN and jetzt - gesenkt >= 1 then
+        senken(0.85, "Tank sinkt")
+      elseif fehler >= ER_HOCH and rate > RATE_MIN and jetzt - gesenkt >= 10
+             and (wert(p, "getPlasmaTemperature") or math.huge) > RUHE_PLASMA then
+        senken(fehler >= ER_NOT and 0 or 0.75, "ER hoch")
+      elseif jetzt - seit >= RATE_PAUSE then
+        -- Bei hoher Rate fehlt im 1000-mB-Tank immer schon der Verbrauch eines Ticks
+        if fehlerSpitze < ER_RUHIG and tankTief >= 0.9 - rate / 2000 then
+          local neu = gerade(math.min(grenze, math.max(rate + 2, rate * 1.1)))
+          if neu > rate then setzen(neu, "steigt") else setzen(rate, rate >= RATE_MAX and "Maximum" or "haelt") end
+        else
+          setzen(rate, "haelt")
+        end
+      end
+    end
   end
 end
 
@@ -188,7 +266,7 @@ local function zeichnen()
       d.fehler and hochSchlecht(d.fehler, 20, WARN_FEHLER))
 
     zeile(8, "Plasma", d.plasma and grad(d.plasma), colors.lightBlue)
-    zeile(9, "Einspritzrate", d.rate and tostring(math.floor(d.rate)), colors.white)
+    zeile(9, "Einspritzrate", d.rate and math.floor(d.rate) .. " " .. rateInfo, colors.white)
 
     zeile(11, "Deuterium", d.deuterium and komma("%.1f%%", d.deuterium * 100),
       d.deuterium and tiefSchlecht(d.deuterium, 0.3, 0.05))
@@ -211,4 +289,8 @@ local function anzeigen()
   end
 end
 
-parallel.waitForAny(regeln, anzeigen)
+if RATE_AUTO then
+  parallel.waitForAny(regeln, anzeigen, rateRegeln)
+else
+  parallel.waitForAny(regeln, anzeigen)
+end

@@ -1,3 +1,7 @@
+28.12.2026 20:38 Uhr  Fusionsreaktor passt Einspritzrate an
+- Von 20 bis 500, je nach Brennstoff und Fehlerlevel
+- Grenzen stehen oben im Script, abschalten mit RATE_AUTO = false
+
 28.12.2026 20:17 Uhr  Fusionsreaktor regelt sich selbst
 - Neues Script fusionreactor_mekanism fuer den Reaktor-Computer
 - Haelt CR an TR und zeigt Effizienz, Fehlerlevel und Brennstoff
