@@ -16,6 +16,36 @@ end
 -- Schutz durch das gemeinsame Passwort. "bomber" kommt vom Updater, ohne Passwort gilt alles als echt
 local function signiert(n) return bomber and bomber.unterschreiben(n) or n end
 
+-- ---------- Namen ----------
+-- Mods, deren Kuerzel man nicht gut lesen kann. Alle anderen werden aus dem Kuerzel gebildet
+local MODS = {
+  ae2 = "AE2", advanced_ae = "Advanced AE", expatternprovider = "ExtendedAE", megacells = "MEGA Cells",
+  appmek = "Applied Mekanistics", computercraft = "CC: Tweaked", advancedperipherals = "Advanced Peripherals",
+  draconicevolution = "Draconic Evolution", enderio = "Ender IO", kubejs = "Modpack (KubeJS)",
+  mekanismgenerators = "Mekanism Generators", mekanismtools = "Mekanism Tools", fluxnetworks = "Flux Networks",
+  industrialforegoing = "Industrial Foregoing", immersiveengineering = "Immersive Engineering",
+  rftoolsbase = "RFTools Base", rftoolsutility = "RFTools Utility", rftoolspower = "RFTools Power",
+  rftoolsbuilder = "RFTools Builder", xnet = "XNet", refinedstorage = "Refined Storage",
+  sophisticatedstorage = "Sophisticated Storage", sophisticatedbackpacks = "Sophisticated Backpacks",
+  mysticalagriculture = "Mystical Agriculture", ironfurnaces = "Iron Furnaces", pneumaticcraft = "PneumaticCraft",
+}
+
+local function schreibweise(wort)  -- speed_addon_2 -> Speed Addon 2
+  return (wort:gsub("[_%.]", " "):gsub("(%a)(%w*)", function(a, rest) return a:upper() .. rest end))
+end
+
+local function modVon(name)
+  local kuerzel = tostring(name):match("^([^:]+):") or "?"
+  return MODS[kuerzel] or schreibweise(kuerzel)
+end
+
+-- Manche Items haben auf dem Server keinen Namen, dann steht dort z.B. item.kubejs.speed_addon_2
+local function sauber(titel)
+  titel = tostring(titel):gsub("[^ -~]", "?")
+  local rest = titel:match("^item%.[%w_%-]+%.(.+)$") or titel:match("^block%.[%w_%-]+%.(.+)$")
+  return rest and schreibweise(rest) or titel
+end
+
 -- ---------- Beobachtete Items ----------
 -- { name = "minecraft:glass", titel = "Glass", min = 100, nachschub = true }
 local items = {}
@@ -23,6 +53,7 @@ if fs.exists(LISTE_DATEI) then
   local f = fs.open(LISTE_DATEI, "r")
   items = textutils.unserialize(f.readAll()) or {}
   f.close()
+  for _, e in ipairs(items) do e.titel = sauber(e.titel) end
 end
 local nachschub = fs.exists(AN_DATEI)  -- Hauptschalter, am Anfang aus
 
@@ -161,8 +192,6 @@ end
 local vorrat = nil   -- alles im Netzwerk, nur geladen, solange die Auswahl offen ist
 local suche = ""
 
-local function sauber(text) return (tostring(text):gsub("[^ -~]", "?")) end
-
 local function vorratLaden()
   vorrat = nil
   local me = bridge()
@@ -194,7 +223,8 @@ local function treffer()
   for _, e in ipairs(items) do schon[e.name] = true end
   local wort = suche:lower()
   for _, e in ipairs(vorrat or {}) do
-    if not schon[e.name] and (e.titel:lower():find(wort, 1, true) or e.name:find(wort, 1, true)) then
+    if not schon[e.name] and (e.titel:lower():find(wort, 1, true) or e.name:find(wort, 1, true)
+        or modVon(e.name):lower():find(wort, 1, true)) then
       liste[#liste + 1] = e
     end
   end
@@ -298,6 +328,20 @@ local function zeichnen()
     text(1, 1, (" "):rep(b), nil, colors.blue)
     text(math.floor((b - #name) / 2) + 1, 1, name, colors.white, colors.blue)
   end
+  -- Schreibt Name und Mod. Auf breiten Monitoren stehen die Mods untereinander, sonst direkt dahinter
+  local modSpalte = b >= 60 and math.floor(b * 0.42) or nil
+  local function itemName(e, y, ende)
+    local mod = modVon(e.name)
+    if modSpalte then
+      text(2, y, e.titel:sub(1, modSpalte - 3))
+      text(modSpalte, y, mod:sub(1, math.max(0, ende - modSpalte + 1)), colors.lightGray)
+    else
+      local platz = ende - 1
+      local name = e.titel:sub(1, math.max(platz - #mod - 1, math.floor(platz * 0.6)))
+      text(2, y, name)
+      text(3 + #name, y, mod:sub(1, math.max(0, platz - #name - 1)), colors.lightGray)
+    end
+  end
   local function blaettern(anzahl, proSeite)
     local seiten = math.max(1, math.ceil(anzahl / proSeite))
     seite = math.min(seite, seiten)
@@ -323,6 +367,7 @@ local function zeichnen()
     end
     local spalte = b - 12  -- hier faengt der Zustand an
     text(2, 3, "Item", colors.yellow)
+    if modSpalte then text(modSpalte, 3, "Mod", colors.yellow) end
     text(spalte - 8, 3, "Menge", colors.yellow)
     text(spalte + 1, 3, "Zustand", colors.yellow)
     text(2, 4, ("\140"):rep(b - 2), colors.gray)
@@ -337,7 +382,7 @@ local function zeichnen()
         local z = ZUSTAND[e.zustand] or { "...", colors.gray }
         local menge = e.menge and zahl(e.menge) or "..."
         if e.min == 0 and e.zustand == "gut" then z = { "-", colors.gray } end
-        text(2, y, e.titel:sub(1, spalte - #menge - 5))
+        itemName(e, y, spalte - #menge - 5)
         text(spalte - 3 - #menge, y, menge)
         text(spalte + 1, y, z[1], z[2])
         flaeche(1, y, b, 1, function() ansicht, gewaehlt = "item", e end)
@@ -350,6 +395,7 @@ local function zeichnen()
     local e = gewaehlt
     titel("ITEM")
     knopf(1, 1, 10, "< Zurueck", colors.gray, function() ansicht = "liste" end)
+    text(2, 2, (modVon(e.name) .. "  " .. e.name):sub(1, b - 2), colors.lightGray)
     text(2, 3, e.titel:sub(1, b - 2), colors.yellow)
     text(2, 4, "Im Lager: " .. (e.menge and zahl(e.menge) or "...") .. " Stueck", colors.lightGray)
     text(2, 6, "Mindestens " .. (e.min == 0 and "(keine Warnung)" or zahl(e.min)))
@@ -395,7 +441,7 @@ local function zeichnen()
     titel("ITEM AUSWAEHLEN")
     knopf(1, 1, 10, "< Zurueck", colors.gray, function() ansicht, seite = "liste", 1 end)
     text(2, 3, "Suche: " .. suche .. "_", colors.yellow)
-    text(2, 4, "(am Computer eintippen)", colors.lightGray)
+    text(2, 4, ("(am Computer eintippen, Name oder Mod)"):sub(1, b - 2), colors.lightGray)
     if not vorrat then
       text(2, 6, problem or "Lager wird gelesen...", colors.orange)
     else
@@ -406,7 +452,7 @@ local function zeichnen()
         local e = liste[(seite - 1) * platz + zeile]
         if e then
           local menge = zahl(e.menge)
-          text(2, 5 + zeile, e.titel:sub(1, b - #menge - 5))
+          itemName(e, 5 + zeile, b - #menge - 3)
           text(b - #menge, 5 + zeile, menge, colors.lightGray)
           flaeche(1, 5 + zeile, b, 1, function()
             gewaehlt = { name = e.name, titel = e.titel, min = 0, nachschub = true, menge = e.menge, zustand = "gut" }
