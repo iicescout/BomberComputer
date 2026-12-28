@@ -23,5 +23,10 @@ Zum Wechseln: `delete updater_wahl` und `reboot`.
 | `schilder_zentrale` | Raumschilder per Funk ändern |
 | `info_zentrale` | Übersicht über Farmen, Reaktor und Energiespeicher |
 | `energy_verbinder_info` | Misst den Energiespeicher und funkt die Werte |
+| `farm_haupt` | Hauptcomputer: Farmen per Monitor schalten, gesperrt ohne Player Detector |
+| `player_detector` | Meldet, ob ein Spieler online ist |
+
+Eigene Einstellungen bleiben auf dem Computer und werden von Updates nicht überschrieben:
+`farmen_config` (Farmen und Relays) und `detector_spieler` (Spielernamen).
 
 Musikdateien sind hier nicht enthalten.
