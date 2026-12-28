@@ -1,3 +1,7 @@
+28.12.2026 10:08 Uhr  Mehr als 9 Farmen
+- Am Farm-Computer 1 druecken, dann + fuer eine neue Farm
+- 10 bis 12 Farmen passen mit Knoepfen auf den Monitor
+
 28.12.2026 10:04 Uhr  Update steht ganz oben
 - Erster Punkt der Checklist, wird beim Start zuerst geprueft
 

@@ -1,7 +1,7 @@
 -- HAUPTCOMPUTER (als startup.lua speichern)
 -- Diese Liste gilt nur beim ersten Start. Danach steht sie in der Datei
 -- "farmen_config" auf dem Computer und wird von Updates nicht ueberschrieben.
--- Aendern mit: edit farmen_config
+-- Neue Farm: am Computer 1 druecken, dann +     Aendern: edit farmen_config
 -- name: am besten hoechstens 8 Zeichen, jeder Name nur einmal
 -- invertiert = true, wenn die Farm bei Redstone-Signal AUS geht
 local FARMEN = {
@@ -42,6 +42,8 @@ local seite = "start"
 local status, geraetOk = {}, {}
 local detector = { aktiv = false, online = {}, letzte = nil }
 local meldung, meldungBis = "", 0
+local eingabe = false     -- true, solange am Computer eine neue Farm eingetragen wird
+local amComputer = false  -- true, waehrend der Computer-Bildschirm gezeichnet wird
 
 -- Schutz durch das gemeinsame Passwort. "bomber" kommt vom Updater, ohne Passwort gilt alles als echt
 local function signiert(n) return bomber and bomber.unterschreiben(n) or n end
@@ -236,7 +238,9 @@ function seiten.farmen(win, liste, b, h)
   local reihen = math.ceil(#FARMEN / 3)
   local kb = math.floor((b - 8) / 3)  -- 2 Rand auf jeder Seite, 2 zwischen den Spalten
   local links = math.floor((b - kb * 3 - 4) / 2) + 1
-  local kh = math.max(1, math.floor((h - 4 - reihen) / reihen))
+  local kh = math.max(1, math.floor((h - 2) / reihen) - 1)
+  local gross = 2 + reihen * 4 <= h - 1   -- Platz fuer die schlanken Knoepfe mit Ueberschrift
+  local luftig = 2 + reihen * 4 <= h - 4  -- auch die unteren Knoepfe passen schlank darunter
   for i, farm in ipairs(FARMEN) do
     local text, farbe = "Aus", colors.red
     if not geraetOk[i] then text, farbe = "Fehlt", colors.orange
@@ -244,23 +248,31 @@ function seiten.farmen(win, liste, b, h)
     elseif gesperrt then text, farbe = "Zu", colors.gray end
     local x = links + ((i - 1) % 3) * (kb + 2)
     local aktion = function() farmSchalten(i) end
-    if reihen * 4 <= h - 5 then
+    local zeichen = i < 10 and tostring(i) or i == 10 and "0" or nil
+    if gross then
       kachel(win, liste, { x = x, y = 3 + math.floor((i - 1) / 3) * 4, b = kb, platz = kb + 1, titel = farm.name,
-        text = text, farbe = farbe, taste = tostring(i), aktion = aktion })
+        text = text, farbe = farbe, taste = zeichen, aktion = aktion })
     else  -- bei sehr vielen Farmen kompakter
       knopf(win, liste, { x = x, y = 3 + math.floor((i - 1) / 3) * (kh + 1), b = kb, h = kh,
-        text = farm.name, text2 = text, farbe = farbe, taste = tostring(i), aktion = aktion })
+        text = farm.name, text2 = text, farbe = farbe, taste = zeichen, aktion = aktion })
     end
   end
   -- Zwei gleich breite Knoepfe unten, buendig mit den Spalten darueber
   local gesamt = kb * 3 + 4
   local halb = math.floor((gesamt - 3) / 2)
   local function unten(x, text, farbe, taste, an)
-    kachel(win, liste, { x = x, y = h - 4, b = halb, titel = "", text = text, farbe = farbe,
-      taste = taste, aktion = function() alleSchalten(an) end })
+    local k = { x = x, y = h - 4, b = halb, titel = "", text = text, farbe = farbe,
+      taste = taste, aktion = function() alleSchalten(an) end }
+    if luftig then return kachel(win, liste, k) end
+    k.y, k.h = h, 1
+    knopf(win, liste, k)
   end
   unten(links, "Alle an", gesperrt and colors.gray or colors.green, "a", true)
   unten(links + gesamt - halb, "Alle aus", colors.red, "n", false)
+  if amComputer then
+    knopf(win, liste, { x = b - 8, y = 1, b = 9, h = 1, text = "+ Farm", farbe = colors.gray,
+      taste = "+", aktion = function() eingabe = true end })
+  end
 end
 
 function seiten.detector(win, liste, b, h)
@@ -309,7 +321,11 @@ end
 
 local function zeichnen()
   knoepfe = {}
-  zeichnenAuf(term.current(), "terminal")
+  if not eingabe then
+    amComputer = true
+    zeichnenAuf(term.current(), "terminal")
+    amComputer = false
+  end
   local mon = peripheral.find("monitor")
   if mon then
     mon.setTextScale(1)
@@ -358,6 +374,98 @@ local function fernBefehl(n)
   infoSenden()
 end
 
+-- ---------- Neue Farm eintragen ----------
+local SEITEN = { "top", "bottom", "left", "right", "front", "back" }
+local SEITEN_DEUTSCH = { "oben", "unten", "links", "rechts", "vorne", "hinten" }
+
+-- Fragt nach einer Zahl von 1 bis hoechstens, leer = abbrechen
+local function zahlFragen(frage, hoechstens, erlaubt)
+  while true do
+    write(frage)
+    local text = read()
+    if text == "" then return nil end
+    local nr = tonumber(text)
+    if nr and nr % 1 == 0 and nr >= 1 and nr <= hoechstens then
+      if not erlaubt or erlaubt(nr) then return nr end
+      print("Schon belegt, bitte eine andere.")
+    else
+      print("Bitte eine Zahl von 1 bis " .. hoechstens .. ".")
+    end
+  end
+end
+
+local function farmEintragen()
+  term.setBackgroundColor(colors.black)
+  term.setTextColor(colors.white)
+  term.clear()
+  term.setCursorPos(1, 1)
+  print("NEUE FARM  (leer lassen = abbrechen)")
+  print("")
+
+  local relays = {}
+  for _, name in ipairs(peripheral.getNames()) do
+    if peripheral.getType(name) == "redstone_relay" then relays[#relays + 1] = name end
+  end
+  table.sort(relays, function(a, b)
+    return (tonumber(a:match("%d+$")) or 0) < (tonumber(b:match("%d+$")) or 0)
+  end)
+  if #relays == 0 then
+    print("Kein Redstone Relay gefunden.")
+    print("Modem am Relay mit Rechtsklick einschalten.")
+    sleep(4)
+    return
+  end
+
+  local name
+  repeat
+    write("Name (z.B. Farm " .. #FARMEN + 1 .. "): ")
+    name = read():gsub("^%s+", ""):gsub("%s+$", ""):sub(1, 8)
+    if name == "" then return end
+    for _, farm in ipairs(FARMEN) do
+      if farm.name:lower() == name:lower() then
+        print("Den Namen gibt es schon.")
+        name = nil
+        break
+      end
+    end
+  until name
+
+  -- Welche Farm schon an einem Ausgang haengt
+  local function belegt(geraet, seite)
+    for _, farm in ipairs(FARMEN) do
+      if farm.geraet == geraet and farm.seite == seite then return farm.name end
+    end
+  end
+
+  print("")
+  for i, relay in ipairs(relays) do
+    local benutzt = 0
+    for _, seite in ipairs(SEITEN) do
+      if belegt(relay, seite) then benutzt = benutzt + 1 end
+    end
+    print(i .. ") " .. relay .. "  (" .. benutzt .. " belegt)")
+  end
+  local nr = zahlFragen("Relay Nummer: ", #relays)
+  if not nr then return end
+  local geraet = relays[nr]
+
+  print("")
+  for i, seite in ipairs(SEITEN) do
+    local farm = belegt(geraet, seite)
+    print(i .. ") " .. SEITEN_DEUTSCH[i] .. (farm and "  belegt: " .. farm or ""))
+  end
+  local s = zahlFragen("Seite Nummer: ", #SEITEN, function(n) return not belegt(geraet, SEITEN[n]) end)
+  if not s then return end
+
+  FARMEN[#FARMEN + 1] = { name = name, geraet = geraet, seite = SEITEN[s] }
+  local f = fs.open(CONFIG, "w")
+  f.write(textutils.serialize(FARMEN))
+  f.close()
+  status[name] = nil  -- eine neue Farm ist immer erst einmal aus
+  uebernehmen()
+  melden(name .. " ist eingetragen")
+end
+
 -- ---------- Hauptschleife ----------
 laden()
 anwenden()
@@ -365,34 +473,50 @@ zeichnen()
 local timer = os.startTimer(1)
 local runden = 0
 
-while true do
-  local event, a, x, y = os.pullEvent()
-  if event == "timer" and a == timer then
-    timer = os.startTimer(1)
-    runden = runden + 1
-    sperrePruefen()
-    if runden % 5 == 0 then anwenden() end
-    infoSenden()
-    zeichnen()
-  elseif event == "rednet_message" then
-    -- a = Absender, x = Nachricht, y = Protokoll
-    if y == PROTOKOLL and type(x) == "table" and x.typ == "status"
-       and type(x.online) == "table" and (not DETECTOR_ID or a == DETECTOR_ID) and echt(x) then
-      detector = { aktiv = x.aktiv == true, online = x.online, letzte = os.clock(), id = a }
+local function hauptschleife()
+  while true do
+    local event, a, x, y = os.pullEvent()
+    if event == "timer" and a == timer then
+      timer = os.startTimer(1)
+      runden = runden + 1
       sperrePruefen()
+      if runden % 5 == 0 then anwenden() end
+      infoSenden()
       zeichnen()
-    elseif y == PROTOKOLL and type(x) == "table" and x.typ == "farmbefehl" and echt(x) then
-      fernBefehl(x)
+    elseif event == "rednet_message" then
+      -- a = Absender, x = Nachricht, y = Protokoll
+      if y == PROTOKOLL and type(x) == "table" and x.typ == "status"
+         and type(x.online) == "table" and (not DETECTOR_ID or a == DETECTOR_ID) and echt(x) then
+        detector = { aktiv = x.aktiv == true, online = x.online, letzte = os.clock(), id = a }
+        sperrePruefen()
+        zeichnen()
+      elseif y == PROTOKOLL and type(x) == "table" and x.typ == "farmbefehl" and echt(x) then
+        fernBefehl(x)
+        zeichnen()
+      end
+    elseif event == "monitor_touch" then
+      klick(a, x, y)
+      zeichnen()
+    elseif event == "mouse_click" then
+      klick("terminal", x, y)
+      zeichnen()
+    elseif event == "char" then
+      taste(a)
       zeichnen()
     end
-  elseif event == "monitor_touch" then
-    klick(a, x, y)
-    zeichnen()
-  elseif event == "mouse_click" then
-    klick("terminal", x, y)
-    zeichnen()
-  elseif event == "char" then
-    taste(a)
-    zeichnen()
   end
 end
+
+-- Laeuft neben der Hauptschleife, damit die Sperre auch waehrend der Eingabe gilt
+local function eingabeSchleife()
+  while true do
+    os.pullEvent()
+    if eingabe then
+      farmEintragen()
+      eingabe = false
+      zeichnen()
+    end
+  end
+end
+
+parallel.waitForAny(hauptschleife, eingabeSchleife)
