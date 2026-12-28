@@ -1,7 +1,7 @@
 -- HAUPTCOMPUTER (als startup.lua speichern)
 -- Diese Liste gilt nur beim ersten Start. Danach steht sie in der Datei
 -- "farmen_config" auf dem Computer und wird von Updates nicht ueberschrieben.
--- Neue Farm: am Computer 1 druecken, dann +     Aendern: edit farmen_config
+-- Am Computer 1 druecken, dann + fuer eine neue Farm oder E zum Bearbeiten
 -- name: am besten hoechstens 8 Zeichen, jeder Name nur einmal
 -- invertiert = true, wenn die Farm bei Redstone-Signal AUS geht
 local FARMEN = {
@@ -42,7 +42,7 @@ local seite = "start"
 local status, geraetOk = {}, {}
 local detector = { aktiv = false, online = {}, letzte = nil }
 local meldung, meldungBis = "", 0
-local eingabe = false     -- true, solange am Computer eine neue Farm eingetragen wird
+local eingabe = nil       -- "neu" oder "bearbeiten", solange am Computer etwas eingetragen wird
 local amComputer = false  -- true, waehrend der Computer-Bildschirm gezeichnet wird
 
 -- Schutz durch das gemeinsame Passwort. "bomber" kommt vom Updater, ohne Passwort gilt alles als echt
@@ -232,7 +232,7 @@ function seiten.start(win, liste, b, h)
 end
 
 function seiten.farmen(win, liste, b, h)
-  mitte(win, 10, 1, b - 9, "FARMEN")
+  mitte(win, 10, 1, amComputer and b - 31 or b - 9, "FARMEN")
   zurueckKnopf(win, liste)
   local gesperrt = sperrgrund() ~= nil
   local reihen = math.ceil(#FARMEN / 3)
@@ -271,7 +271,9 @@ function seiten.farmen(win, liste, b, h)
   unten(links + gesamt - halb, "Alle aus", colors.red, "n", false)
   if amComputer then
     knopf(win, liste, { x = b - 8, y = 1, b = 9, h = 1, text = "+ Farm", farbe = colors.gray,
-      taste = "+", aktion = function() eingabe = true end })
+      taste = "+", aktion = function() eingabe = "neu" end })
+    knopf(win, liste, { x = b - 21, y = 1, b = 12, h = 1, text = "Bearbeiten", farbe = colors.gray,
+      taste = "e", aktion = function() eingabe = "bearbeiten" end })
   end
 end
 
@@ -374,9 +376,22 @@ local function fernBefehl(n)
   infoSenden()
 end
 
--- ---------- Neue Farm eintragen ----------
+-- ---------- Farmen eintragen und bearbeiten ----------
 local SEITEN = { "top", "bottom", "left", "right", "front", "back" }
 local SEITEN_DEUTSCH = { "oben", "unten", "links", "rechts", "vorne", "hinten" }
+
+local function dialogKopf(titel)
+  term.setTextColor(colors.white)
+  term.setBackgroundColor(colors.black)
+  term.clear()
+  term.setCursorPos(1, 1)
+  term.setBackgroundColor(colors.blue)
+  term.write((" "):rep((term.getSize())))
+  term.setCursorPos(2, 1)
+  term.write(titel)
+  term.setBackgroundColor(colors.black)
+  term.setCursorPos(1, 3)
+end
 
 -- Fragt nach einer Zahl von 1 bis hoechstens, leer = abbrechen
 local function zahlFragen(frage, hoechstens, erlaubt)
@@ -394,14 +409,36 @@ local function zahlFragen(frage, hoechstens, erlaubt)
   end
 end
 
-local function farmEintragen()
-  term.setBackgroundColor(colors.black)
-  term.setTextColor(colors.white)
-  term.clear()
-  term.setCursorPos(1, 1)
-  print("NEUE FARM  (leer lassen = abbrechen)")
-  print("")
+local function configSichern()
+  local f = fs.open(CONFIG, "w")
+  f.write(textutils.serialize(FARMEN))
+  f.close()
+end
 
+-- Schaltet den Ausgang einer Farm aus, bevor sie geloescht oder umgesteckt wird
+local function ausgangAus(farm)
+  local signal = farm.invertiert == true
+  if farm.geraet == "computer" then redstone.setOutput(farm.seite, signal)
+  else pcall(peripheral.call, farm.geraet, "setOutput", farm.seite, signal) end
+end
+
+-- eigene = die Farm, die gerade bearbeitet wird, sie darf ihren Namen und Platz behalten
+local function nameFragen(frage, eigene)
+  while true do
+    write(frage)
+    local name = read():gsub("^%s+", ""):gsub("%s+$", ""):sub(1, 8)
+    if name == "" then return nil end
+    local doppelt = false
+    for _, farm in ipairs(FARMEN) do
+      if farm ~= eigene and farm.name:lower() == name:lower() then doppelt = true end
+    end
+    if not doppelt then return name end
+    print("Den Namen gibt es schon.")
+  end
+end
+
+-- Gibt Relay und Seite zurueck oder nil
+local function anschlussFragen(eigene)
   local relays = {}
   for _, name in ipairs(peripheral.getNames()) do
     if peripheral.getType(name) == "redstone_relay" then relays[#relays + 1] = name end
@@ -413,27 +450,13 @@ local function farmEintragen()
     print("Kein Redstone Relay gefunden.")
     print("Modem am Relay mit Rechtsklick einschalten.")
     sleep(4)
-    return
+    return nil
   end
 
-  local name
-  repeat
-    write("Name (z.B. Farm " .. #FARMEN + 1 .. "): ")
-    name = read():gsub("^%s+", ""):gsub("%s+$", ""):sub(1, 8)
-    if name == "" then return end
-    for _, farm in ipairs(FARMEN) do
-      if farm.name:lower() == name:lower() then
-        print("Den Namen gibt es schon.")
-        name = nil
-        break
-      end
-    end
-  until name
-
-  -- Welche Farm schon an einem Ausgang haengt
+  -- Welche andere Farm schon an einem Ausgang haengt
   local function belegt(geraet, seite)
     for _, farm in ipairs(FARMEN) do
-      if farm.geraet == geraet and farm.seite == seite then return farm.name end
+      if farm ~= eigene and farm.geraet == geraet and farm.seite == seite then return farm.name end
     end
   end
 
@@ -446,7 +469,7 @@ local function farmEintragen()
     print(i .. ") " .. relay .. "  (" .. benutzt .. " belegt)")
   end
   local nr = zahlFragen("Relay Nummer: ", #relays)
-  if not nr then return end
+  if not nr then return nil end
   local geraet = relays[nr]
 
   print("")
@@ -455,15 +478,100 @@ local function farmEintragen()
     print(i .. ") " .. SEITEN_DEUTSCH[i] .. (farm and "  belegt: " .. farm or ""))
   end
   local s = zahlFragen("Seite Nummer: ", #SEITEN, function(n) return not belegt(geraet, SEITEN[n]) end)
-  if not s then return end
+  if not s then return nil end
+  return geraet, SEITEN[s]
+end
 
-  FARMEN[#FARMEN + 1] = { name = name, geraet = geraet, seite = SEITEN[s] }
-  local f = fs.open(CONFIG, "w")
-  f.write(textutils.serialize(FARMEN))
-  f.close()
+local function farmEintragen()
+  dialogKopf("NEUE FARM   (leer lassen = abbrechen)")
+  local name = nameFragen("Name (z.B. Farm " .. #FARMEN + 1 .. "): ")
+  if not name then return end
+  local geraet, ausgang = anschlussFragen()
+  if not geraet then return end
+  FARMEN[#FARMEN + 1] = { name = name, geraet = geraet, seite = ausgang }
+  configSichern()
   status[name] = nil  -- eine neue Farm ist immer erst einmal aus
   uebernehmen()
   melden(name .. " ist eingetragen")
+end
+
+local function platzVon(farm)
+  for i, f in ipairs(FARMEN) do
+    if f == farm then return i end
+  end
+end
+
+local function farmBearbeiten()
+  dialogKopf("FARM BEARBEITEN   (leer lassen = zurueck)")
+  if #FARMEN == 0 then
+    print("Es ist noch keine Farm eingetragen.")
+    sleep(3)
+    return
+  end
+  for i = 1, #FARMEN, 2 do  -- zwei pro Zeile, damit auch viele auf den Bildschirm passen
+    local links = i .. ") " .. FARMEN[i].name
+    local rechts = FARMEN[i + 1] and i + 1 .. ") " .. FARMEN[i + 1].name or ""
+    print(links .. (" "):rep(math.max(2, 20 - #links)) .. rechts)
+  end
+  print("")
+  local nr = zahlFragen("Nummer der Farm: ", #FARMEN)
+  if not nr then return end
+  local farm = FARMEN[nr]
+
+  while true do
+    local ausgang = farm.seite
+    for i, seite in ipairs(SEITEN) do
+      if seite == farm.seite then ausgang = SEITEN_DEUTSCH[i] end
+    end
+    dialogKopf("FARM BEARBEITEN   (leer lassen = fertig)")
+    print("1) Name:       " .. farm.name)
+    print("2) Anschluss:  " .. farm.geraet .. ", " .. ausgang)
+    print("3) Umgekehrt:  " .. (farm.invertiert and "Ja (Signal = Farm aus)" or "Nein (Signal = Farm an)"))
+    print("4) Platz:      " .. platzVon(farm) .. " von " .. #FARMEN)
+    print("5) Loeschen")
+    print("")
+    local wahl = zahlFragen("Was aendern? ", 5)
+    if not wahl then return end
+
+    if wahl == 1 then
+      local neu = nameFragen("Neuer Name: ", farm)
+      if neu then
+        local an = status[farm.name]
+        status[farm.name] = nil
+        farm.name = neu
+        status[neu] = an  -- sie laeuft unter dem neuen Namen weiter
+      end
+    elseif wahl == 2 then
+      local geraet, neueSeite = anschlussFragen(farm)
+      if geraet then
+        ausgangAus(farm)
+        status[farm.name] = nil  -- am neuen Anschluss ist sie erst einmal aus
+        farm.geraet, farm.seite = geraet, neueSeite
+      end
+    elseif wahl == 3 then
+      status[farm.name] = nil
+      farm.invertiert = not farm.invertiert or nil
+    elseif wahl == 4 then
+      local platz = zahlFragen("Neuer Platz (1 bis " .. #FARMEN .. "): ", #FARMEN)
+      if platz then
+        table.remove(FARMEN, platzVon(farm))
+        table.insert(FARMEN, platz, farm)
+      end
+    else
+      write("Wirklich loeschen? JA eintippen: ")
+      if read():lower() == "ja" then
+        ausgangAus(farm)
+        table.remove(FARMEN, platzVon(farm))
+        status[farm.name] = nil
+        configSichern()
+        uebernehmen()
+        melden(farm.name .. " ist geloescht")
+        return
+      end
+    end
+    configSichern()
+    uebernehmen()
+  end
 end
 
 -- ---------- Hauptschleife ----------
@@ -512,8 +620,8 @@ local function eingabeSchleife()
   while true do
     os.pullEvent()
     if eingabe then
-      farmEintragen()
-      eingabe = false
+      if eingabe == "neu" then farmEintragen() else farmBearbeiten() end
+      eingabe = nil
       zeichnen()
     end
   end
