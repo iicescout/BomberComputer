@@ -57,6 +57,14 @@ local function dauer(sekunden)
 end
 
 -- ---------- Zeichnen ----------
+-- Ruhigere Farben, nur auf diesem Monitor
+local FARBEN = {
+  [colors.black] = 0x12151C, [colors.gray] = 0x39414F, [colors.lightGray] = 0x96A0B0,
+  [colors.white] = 0xF2F4F8, [colors.green] = 0x3B9B68, [colors.lime] = 0x6FD49A,
+  [colors.red] = 0xB8475A, [colors.orange] = 0xE8A15A, [colors.yellow] = 0xEBCB7A,
+  [colors.blue] = 0x33557F, [colors.lightBlue] = 0x86B9EA,
+}
+
 local function text(win, x, y, inhalt, farbe)
   win.setCursorPos(x, y)
   win.setBackgroundColor(colors.black)
@@ -236,23 +244,38 @@ local function bestaetigt(was)
   return false
 end
 
-local function knopf(win, x, y, breite, hoehe, inhalt, farbe, rand, aktion)
-  for k = 0, hoehe - 1 do
-    win.setCursorPos(x, y + k)
-    win.setBackgroundColor(rand or farbe)
-    win.write((" "):rep(breite))
-    if rand and k > 0 and k < hoehe - 1 then
-      win.setCursorPos(x + 1, y + k)
-      win.setBackgroundColor(farbe)
-      win.write((" "):rep(breite - 2))
-    end
-  end
-  inhalt = inhalt:sub(1, breite - (rand and 2 or 0))
-  win.setCursorPos(x + math.floor((breite - #inhalt) / 2), y + math.floor((hoehe - 1) / 2))
+-- Einfacher Knopf, eine Zeile hoch
+local function knopf(win, x, y, breite, inhalt, farbe, aktion)
+  win.setCursorPos(x, y)
   win.setBackgroundColor(farbe)
   win.setTextColor(colors.white)
+  win.write((" "):rep(breite))
+  win.setCursorPos(x + math.floor((breite - #inhalt) / 2), y)
   win.write(inhalt)
-  if aktion then knoepfe[#knoepfe + 1] = { x = x, y = y, b = breite, h = hoehe, aktion = aktion } end
+  knoepfe[#knoepfe + 1] = { x = x, y = y, b = breite, h = 1, aktion = aktion }
+end
+
+-- Schlanker Knopf mit runden Ecken. Der Rand ist nur ein Drittel einer Zeile dick,
+-- dafuer sind die Zeichen 128 bis 159 da (jedes hat 2 x 3 kleine Punkte).
+local function kachelKnopf(win, x, y, breite, inhalt, farbe, rand)
+  local function zeichen(px, py, z, vorn, hinten)
+    win.setCursorPos(px, py)
+    win.setTextColor(vorn)
+    win.setBackgroundColor(hinten)
+    win.write(z)
+  end
+  local rechts, innen = x + breite - 1, breite - 2
+  zeichen(x, y, "\159", colors.black, rand)
+  zeichen(x + 1, y, ("\143"):rep(innen), colors.black, rand)
+  zeichen(rechts, y, "\144", rand, colors.black)
+  zeichen(x, y + 1, "\149", rand, farbe)
+  zeichen(x + 1, y + 1, (" "):rep(innen), colors.white, farbe)
+  zeichen(rechts, y + 1, "\149", farbe, rand)
+  zeichen(x, y + 2, "\130", rand, colors.black)
+  zeichen(x + 1, y + 2, ("\131"):rep(innen), rand, colors.black)
+  zeichen(rechts, y + 2, "\129", rand, colors.black)
+  inhalt = inhalt:sub(1, innen)
+  zeichen(x + math.floor((breite - #inhalt) / 2), y + 1, inhalt, colors.white, farbe)
 end
 
 -- Zeigt Kacheln in 3 Spalten und 4 Reihen, die Ueberschrift steht ueber dem Knopf.
@@ -260,27 +283,32 @@ end
 local function kacheln(win, b, h, anzahl, kachel)
   local spalten = 3
   local schritt = math.floor((b + 1) / spalten)
+  local breite = schritt - 3
+  local links = math.floor((b - schritt * spalten + 3) / 2) + 1
   local proSeite = spalten * 4
   local seiten = math.max(1, math.ceil(anzahl / proSeite))
   seite = math.min(seite, seiten)
   for platz = 1, proSeite do
     local i = (seite - 1) * proSeite + platz
     if i > anzahl then break end
-    local x = 1 + (platz - 1) % spalten * schritt
+    local x = links + (platz - 1) % spalten * schritt
     local y = 3 + math.floor((platz - 1) / spalten) * 4
     local titel, inhalt, zustand, aktion = kachel(i)
-    text(win, x, y, titel:sub(1, schritt - 1), colors.white)
-    knopf(win, x, y + 1, schritt - 1, 3, inhalt, zustand == "an" and colors.green or colors.red,
-      zustand == "aus" and colors.green or nil, aktion)
+    text(win, x, y, titel:sub(1, breite), zustand == "an" and colors.white or colors.lightGray)
+    kachelKnopf(win, x, y + 1, breite, inhalt, zustand == "an" and colors.green or colors.red,
+      zustand == "fehlt" and colors.red or colors.green)
+    knoepfe[#knoepfe + 1] = { x = x, y = y, b = breite, h = 4, aktion = aktion }
   end
   if seiten > 1 then
-    knopf(win, b - 21, h, 9, 1, "< VOR.", colors.gray, nil, function() seite = (seite - 2) % seiten + 1 end)
+    knopf(win, b - 21, h, 9, "< VOR.", colors.gray, function() seite = (seite - 2) % seiten + 1 end)
     text(win, b - 11, h, seite .. "/" .. seiten, colors.lightGray)
-    knopf(win, b - 7, h, 8, 1, "WEIT. >", colors.gray, nil, function() seite = seite % seiten + 1 end)
+    knopf(win, b - 8, h, 8, "WEIT. >", colors.gray, function() seite = seite % seiten + 1 end)
   end
 end
 
+local KURZ = { fissionreactor_mekansim = "Fission Reactor" }
 local function schoenerName(script)
+  if KURZ[script] then return KURZ[script] end
   return (script:gsub("_", " "):gsub("(%a)(%a*)", function(a, rest) return a:upper() .. rest end))
 end
 
@@ -305,14 +333,20 @@ local function scriptsSeite(win, b, h)
     text(win, 2, 4, "Liste von GitHub wird geladen...", colors.orange)
     return
   end
-  text(win, 2, 2, alleAn .. " von " .. #scripts .. " Scripts laufen", colors.lightGray)
-  local info = "Version " .. (stand and stand:sub(1, 7) or "unbekannt")
-  text(win, b - #info, 2, info, colors.lightGray)
+  local info = alleAn .. " von " .. #scripts .. " an"
+  win.setCursorPos(b - #info, 1)
+  win.setBackgroundColor(colors.blue)
+  win.setTextColor(colors.white)
+  win.write(info)
+  if #scripts <= 12 then  -- sonst stehen dort die Knoepfe zum Blaettern
+    local version = "Version " .. (stand and stand:sub(1, 7) or "unbekannt")
+    text(win, b - #version, h, version, colors.gray)
+  end
   local _, anzahl = veralteteZiele()
   if anzahl > 0 then
     text(win, 2, h, "Veraltet: " .. anzahl, colors.orange)
-    knopf(win, 16, h, 22, 1, fragt("alle") and "SICHER? NOCHMAL" or "ALLE UPDATEN",
-      fragt("alle") and colors.red or colors.blue, nil, function()
+    knopf(win, 16, h, 20, fragt("alle") and "Sicher? Nochmal" or "Alle updaten",
+      fragt("alle") and colors.red or colors.blue, function()
         if bestaetigt("alle") then neustarten((veralteteZiele())) end
       end)
   end
@@ -322,7 +356,7 @@ local function computerSeite(win, b, h)
   local liste = computerMit(gewaehlt)
   text(win, 2, 2, schoenerName(gewaehlt), colors.yellow)
   if #liste == 0 then
-    text(win, 2, 5, "Kein Computer mit diesem Script gefunden.", colors.red)
+    text(win, 2, 5, "Kein Computer mit diesem Script gefunden.", colors.orange)
     text(win, 2, 7, "Er braucht den Updater als startup.lua und ein Modem,", colors.lightGray)
     text(win, 2, 8, "das die Infozentrale erreicht.", colors.lightGray)
     return
@@ -420,7 +454,12 @@ end
 
 local function zeichnen()
   local ziel = peripheral.find("monitor")
-  if ziel then ziel.setTextScale(1) else ziel = term.current() end
+  if ziel then
+    ziel.setTextScale(1)
+    for farbe, wert in pairs(FARBEN) do ziel.setPaletteColor(farbe, wert) end
+  else
+    ziel = term.current()
+  end
   local b, h = ziel.getSize()
   local win = window.create(ziel, 1, 1, b, h, false)
   win.setBackgroundColor(colors.black)
@@ -435,9 +474,9 @@ local function zeichnen()
   win.write((" "):rep(math.floor((12 - #titel) / 2)) .. titel)
   knoepfe = {}
   if ansicht == "start" then
-    knopf(win, 1, 1, 10, 1, "Seiten", colors.gray, nil, function() ansicht, seite = "scripts", 1 end)
+    knopf(win, 1, 1, 10, "Seiten", colors.gray, function() ansicht, seite = "scripts", 1 end)
   else
-    knopf(win, 1, 1, 10, 1, "Zurueck", colors.gray, nil, function()
+    knopf(win, 1, 1, 10, "< Zurueck", colors.gray, function()
       ansicht, seite = ansicht == "computer" and "scripts" or "start", 1
     end)
     if ansicht == "scripts" then scriptsSeite(win, b, h) else computerSeite(win, b, h) end
