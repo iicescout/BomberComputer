@@ -179,35 +179,54 @@ local function holen(adresse, kopf)
   return inhalt
 end
 
--- Schaut alle 2 Minuten nach, ob es im Projekt etwas Neues gibt
-local function projektPruefen()
-  local roh = "https://raw.githubusercontent.com/" .. PROJEKT .. "/"
-  while true do
-    -- Dieselbe Abfrage, die auch git benutzt: ohne Limit und immer aktuell
-    local nummer = holen("https://github.com/" .. PROJEKT .. "/info/refs?service=git-upload-pack")
-    nummer = nummer and nummer:match("(%x+) refs/heads/main")
-    nummer = nummer and #nummer >= 40 and nummer:sub(-40) or nil
-    if nummer ~= stand or #scripts == 0 then
-      local liste = holen(roh .. (nummer or "main") .. "/liste.txt")
-      if liste then
-        listeLesen(liste)
-        dateiSchreiben(LISTE_DATEI, liste)
-      end
-      if nummer and liste then
-        local neu, alles = {}, true
-        for _, name in ipairs(scripts) do
-          local inhalt = holen(roh .. nummer .. "/" .. name .. ".lua")
-          if inhalt then neu[name] = pruefsumme(inhalt) else alles = false end
-        end
-        for name in pairs(AUSGEBLENDET) do
-          local inhalt = holen(roh .. nummer .. "/" .. name .. ".lua")
-          if inhalt then neu[name] = pruefsumme(inhalt) end
-        end
-        summen = neu
-        if alles then stand = nummer end  -- sonst beim naechsten Mal noch einmal
-      end
+-- Schaut nach, ob es im Projekt etwas Neues gibt: alle 15 Sekunden, bei offenen Seiten alle 5
+local seitenOffen = false
+
+local function neuesteVersion()
+  -- Dieselbe Abfrage, die auch git benutzt: ohne Limit und immer aktuell
+  local antwort = holen("https://github.com/" .. PROJEKT .. "/info/refs?service=git-upload-pack")
+  local nummer = antwort and antwort:match("(%x+) refs/heads/main")
+  return nummer and #nummer >= 40 and nummer:sub(-40) or nil
+end
+
+-- Laedt Liste und Scripts dieser Version, true = alles da
+local function versionLaden(nummer)
+  local roh = "https://raw.githubusercontent.com/" .. PROJEKT .. "/" .. (nummer or "main") .. "/"
+  local liste = holen(roh .. "liste.txt")
+  if not liste then return false end
+  listeLesen(liste)
+  dateiSchreiben(LISTE_DATEI, liste)
+  if not nummer then return false end
+
+  local neu, alles, aufgaben = {}, true, {}
+  for name in liste:gmatch("[%w_%-]+") do
+    aufgaben[#aufgaben + 1] = function()
+      local inhalt = holen(roh .. name .. ".lua")
+      if inhalt then neu[name] = pruefsumme(inhalt) else alles = false end
     end
-    sleep(120)
+  end
+  for i = 1, #aufgaben, 8 do  -- hoechstens 8 Downloads gleichzeitig
+    parallel.waitForAll(table.unpack(aufgaben, i, math.min(i + 7, #aufgaben)))
+  end
+  summen = neu
+  return alles
+end
+
+local function projektPruefen()
+  while true do
+    local nummer = neuesteVersion()
+    local ok = nummer ~= nil
+    if nummer ~= stand or #scripts == 0 then
+      ok = versionLaden(nummer)
+      if ok then stand = nummer end  -- sonst spaeter noch einmal
+      os.queueEvent("info_zeichnen")
+    end
+    -- Nach einem Fehler laenger warten, damit GitHub nicht mit Anfragen ueberhaeuft wird
+    local timer = os.startTimer(not ok and 60 or seitenOffen and 5 or 15)
+    repeat
+      local event, a = os.pullEvent()
+    until event == "timer" and a == timer or event == "info_pruefen" and ok
+    os.cancelTimer(timer)
   end
 end
 
@@ -514,10 +533,14 @@ local function zeichnen()
   win.write((" "):rep(math.floor((12 - #titel) / 2)) .. titel)
   knoepfe = {}
   if ansicht == "start" then
-    knopf(win, 1, 1, 10, "Seiten", colors.gray, function() ansicht, seite = "scripts", 1 end)
+    knopf(win, 1, 1, 10, "Seiten", colors.gray, function()
+      ansicht, seite, seitenOffen = "scripts", 1, true
+      os.queueEvent("info_pruefen")
+    end)
   else
     knopf(win, 1, 1, 10, "< Zurueck", colors.gray, function()
       ansicht, seite = ansicht == "computer" and "scripts" or "start", 1
+      seitenOffen = ansicht ~= "start"
     end)
     if ansicht == "scripts" then scriptsSeite(win, b, h) else computerSeite(win, b, h) end
     win.setVisible(true)
@@ -592,7 +615,11 @@ local function anzeigen()
     speicher = speicherLesen()
     if not speicher and os.clock() - funk.letzte < TIMEOUT then speicher = funk.wert end
     zeichnen()
-    sleep(1)
+    local timer = os.startTimer(1)
+    repeat
+      local event, a = os.pullEvent()
+    until event == "timer" and a == timer or event == "info_zeichnen"
+    os.cancelTimer(timer)
   end
 end
 
