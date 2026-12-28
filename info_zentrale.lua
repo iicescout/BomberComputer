@@ -552,14 +552,18 @@ local function checkliste()
     elseif knapp == 1 then dazu(tostring(lager.knapp[1]), "knapp", colors.orange)
     else dazu("Lager", knapp .. " knapp", colors.orange) end
   end
-  if speicher or #computerMit("energy_verbinder_info") > 0 then pruefen("Energiespeicher", speicher ~= nil) end
+  if speicher or funk.wert or #computerMit("energy_verbinder_info") > 0 then pruefen("Energiespeicher", speicher ~= nil) end
   if farmen.detector then
     local da = os.clock() - farmen.letzte < TIMEOUT and farmen.detector.da and farmen.detector.aktiv
     pruefen("Player Detector", da)
   end
-  local musik, musikAn = computerMit("musik_haupt")
-  local lagerung, lagerungAn = computerMit("musik_speicher")
-  if #musik > 0 then pruefen("Musik", musikAn == #musik and lagerungAn == #lagerung) end
+  if next(summen) then  -- erst, wenn die neueste Version von GitHub bekannt ist
+    local aktuell = true
+    for _, c in pairs(computer) do
+      if veraltet(c) then aktuell = false end
+    end
+    pruefen("Update", aktuell)
+  end
   return liste
 end
 

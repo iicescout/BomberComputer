@@ -1,3 +1,7 @@
+28.12.2026 10:03 Uhr  Update in der Checklist
+- I.O, wenn alle laufenden Computer aktuell sind
+- Musik steht nicht mehr in der Checklist
+
 28.12.2026 10:00 Uhr  Checklist auf der Hauptseite
 - Reaktor, Lager, Energie, Detector und Musik auf einen Blick
 - Aktive Farmen stehen jetzt getrennt darueber
