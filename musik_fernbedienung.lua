@@ -32,6 +32,7 @@ local status, spieler, letzte = nil, nil, -100
 local rollen = 0     -- wie weit die Liste gescrollt ist
 local knoepfe = {}
 local falsch = false
+local sicher = -100  -- wann REBOOT zum ersten Mal gedrueckt wurde
 
 local function zeit(s) return string.format("%d:%02d", math.floor(s / 60), math.floor(s) % 60) end
 
@@ -88,6 +89,8 @@ local function zeichnen()
   knopf(19, 11, 8, "LAUTER", colors.blue, "+")
 
   text(2, 13, "LIEDER", colors.yellow)
+  local fragt = os.clock() - sicher < 3
+  knopf(18, 13, 9, fragt and "SICHER?" or "REBOOT", fragt and colors.red or colors.gray, "reboot")
   local platz = h - 13
   rollen = math.max(0, math.min(rollen, #s.lieder - platz))
   for i = 1, platz do
@@ -121,7 +124,13 @@ while true do
     elseif x.typ == "antwort" and a == spieler and not x.ok then falsch = true end
   elseif event == "mouse_click" then
     for _, k in ipairs(knoepfe) do
-      if y == k.y and x >= k.x and x < k.x + k.b then senden(k.befehl, k.wert) end
+      if y == k.y and x >= k.x and x < k.x + k.b then
+        if k.befehl ~= "reboot" then senden(k.befehl, k.wert)
+        elseif os.clock() - sicher < 3 then  -- erst der zweite Tipp startet neu
+          senden("neustart")
+          sicher = -100
+        else sicher = os.clock() end
+      end
     end
   elseif event == "mouse_scroll" then rollen = rollen + a
   elseif event == "char" and TASTEN[a:lower()] then senden(TASTEN[a:lower()])

@@ -806,7 +806,7 @@ end
 
 local KNOPF = 10  -- Breite der Knoepfe LEISER und LAUTER
 local monB, monH = 0, 0
-local ansicht = "player"  -- oder "boxen", "zuordnen", "visu", "lieder"
+local ansicht = "player"  -- oder "settings", "boxen", "zuordnen", "visu", "lieder", "reboot"
 local zuordnung = nil     -- laufende Zuordnung: { karte, nr, anzahl }
 
 -- Auf der Boxen-Seite hat jede Box ein Feld am Rand, auf ihrer Hoehe
@@ -831,15 +831,11 @@ local function visuFeld(i)
   return 2 + spalte * (breite + 2), 3 + (i - 1 - spalte * reihen) * 3, breite
 end
 
--- Knoepfe unter dem Titel
-local function modusKnoepfe()
-  local x = math.floor((monB - 31) / 2) + 1
-  return {
-    { x = x, text = " LIEDER ", farbe = colors.blue, befehl = "lieder" },
-    { x = x + 10, text = " ZUFALL ", farbe = modus.zufall and colors.green or colors.gray, befehl = "zufall" },
-    { x = x + 20, text = " WDH: " .. (modus.wdh:upper() .. "    "):sub(1, 5),
-      farbe = modus.wdh ~= "aus" and colors.green or colors.gray, befehl = "wdh" },
-  }
+-- Settings-Menue: 6 Felder in zwei Spalten, je 4 Zeilen hoch
+local SETTINGS = { "visu", "boxen", "lieder", "zufall", "wdh", "reboot" }
+local function settingsFeld(i)
+  local breite = math.floor((monB - 4) / 2)
+  return 2 + (i - 1) % 2 * (breite + 2), 3 + math.floor((i - 1) / 2) * 5, breite
 end
 
 -- Liederliste: 7 Lieder pro Seite, jedes 2 Zeilen hoch
@@ -863,7 +859,8 @@ else
   f.close()
 end
 local FERN_BEFEHLE = { start = true, s = true, n = true, b = true, vor = true, rueck = true,
-                       ["+"] = true, ["-"] = true, zufall = true, wdh = true, lied = true }
+                       ["+"] = true, ["-"] = true, zufall = true, wdh = true, lied = true,
+                       neustart = true }
 
 local function fernBefehl(id, n)
   if type(n) ~= "table" or not n.befehl then return nil end
@@ -889,6 +886,12 @@ local function eingabe(event, a, x, y)
     if y == FERN then return fernBefehl(a, x) end
   elseif event == "char" then
     a = a:lower()
+    if ansicht == "settings" then
+      return (a == "e" or a == "x") and "zurueck" or SETTINGS[tonumber(a)]
+    elseif ansicht == "reboot" then
+      return a == "j" and "neustart" or "zurueck"
+    end
+    if a == "e" and ansicht == "player" then return "settings" end
     if ansicht == "lieder" then
       local nr = tonumber(a) and (seite - 1) * PRO_SEITE + tonumber(a)
       if a == "l" or a == "x" then return "zurueck" end
@@ -909,6 +912,15 @@ local function eingabe(event, a, x, y)
     return a == "p" and "start" or a
   elseif event == "key" then
     return a == keys.right and "vor" or a == keys.left and "rueck" or nil
+  elseif event == "monitor_touch" and ansicht == "settings" then
+    for i, befehl in ipairs(SETTINGS) do
+      local fx, fy, breite = settingsFeld(i)
+      if x >= fx and x < fx + breite and y >= fy and y <= fy + 3 then return befehl end
+    end
+    return y >= monH - 1 and "zurueck" or nil
+  elseif event == "monitor_touch" and ansicht == "reboot" then
+    if y < 10 or y > 13 then return nil end
+    return x <= monB / 2 and "neustart" or "zurueck"
   elseif event == "monitor_touch" and ansicht == "lieder" then
     if y >= monH - 1 then
       return x <= 12 and "seite" or x > monB - 12 and "seite" or "zurueck", x <= 12 and -1 or 1
@@ -934,14 +946,8 @@ local function eingabe(event, a, x, y)
     local reihe = math.min(reihen, math.floor((y - 1) * reihen / monH) + 1)
     return "box", reihe + (x > FELD and reihen or 0)
   elseif event == "monitor_touch" then
-    if y <= 2 and x > monB - 9 then return "boxen" end
-    if y <= 2 and x <= 13 then return "visu" end
+    if y <= 2 and x <= 11 then return "settings" end
     if y == 3 then return "lieder" end
-    if y == 4 then
-      for _, k in ipairs(modusKnoepfe()) do
-        if x >= k.x and x < k.x + #k.text then return k.befehl end
-      end
-    end
     if y >= monH - 1 then
       if x <= KNOPF + 1 then return "-" end
       if x >= monB - KNOPF then return "+" end
@@ -957,7 +963,10 @@ end
 
 -- Oeffnet oder schliesst die Boxen-Seite, true = eine Box wurde umgeschaltet
 local function boxenBefehl(befehl, wert, still)
-  if befehl == "boxen" then ansicht = "boxen"
+  if befehl == "settings" or befehl == "reboot" or befehl == "boxen" then ansicht = befehl
+  elseif befehl == "neustart" then
+    stoppen()
+    os.reboot()
   elseif befehl == "visu" then ansicht = "visu"
   elseif befehl == "lieder" then
     ansicht = "lieder"
@@ -967,7 +976,8 @@ local function boxenBefehl(befehl, wert, still)
   elseif befehl == "visuwahl" then
     visuWaehlen(wert)
     ansicht = "player"
-  elseif befehl == "zurueck" then ansicht = "player"
+  elseif befehl == "zurueck" then
+    ansicht = ansicht == "settings" and "player" or "settings"
   elseif befehl == "box" and boxUmschalten(wert) then
     local box = aufstellung()[wert]
     -- Kurzer Ton, damit man hoert, welche Box das ist
@@ -975,6 +985,42 @@ local function boxenBefehl(befehl, wert, still)
     return true
   end
   return false
+end
+
+local function settingsSeite(text, mitte, b, h)
+  text(1, 1, (" "):rep(b), nil, colors.purple)
+  mitte(1, "SETTINGS", colors.white, colors.purple)
+  local felder = {
+    { "VISUALIZER", VISUALIZER[visu].name, colors.blue },
+    { "BOXEN", #speakerListe() .. " von " .. #alleSpeaker() .. " an", colors.blue },
+    { "LIEDER", LIEDER[auswahl].titel, colors.blue },
+    { "ZUFALL", modus.zufall and "AN" or "AUS", modus.zufall and colors.green or colors.gray },
+    { "WIEDERHOLEN", modus.wdh:upper(), modus.wdh ~= "aus" and colors.green or colors.gray },
+    { "REBOOT", "Computer neu starten", colors.red },
+  }
+  for i, f in ipairs(felder) do
+    local x, y, breite = settingsFeld(i)
+    for k = 0, 3 do text(x, y + k, (" "):rep(breite), nil, f[3]) end
+    for k = 1, 2 do
+      local inhalt = f[k]:sub(1, breite)
+      text(x + math.floor((breite - #inhalt) / 2), y + k, inhalt, colors.white, f[3])
+    end
+  end
+  mitte(h, "  ZURUECK  ", colors.white, colors.gray)
+end
+
+local function rebootSeite(text, mitte, b, h)
+  text(1, 1, (" "):rep(b), nil, colors.purple)
+  mitte(1, "REBOOT", colors.white, colors.purple)
+  mitte(5, "Musik-Computer neu starten?", colors.yellow)
+  mitte(7, "Die Musik geht dabei aus.", colors.lightGray)
+  local breite = math.floor(b / 2) - 3
+  for y = 10, 13 do
+    text(3, y, (" "):rep(breite), nil, colors.red)
+    text(b - breite - 1, y, (" "):rep(breite), nil, colors.green)
+  end
+  text(3 + math.floor((breite - 2) / 2), 11, "JA", colors.white, colors.red)
+  text(b - breite - 1 + math.floor((breite - 4) / 2), 11, "NEIN", colors.white, colors.green)
 end
 
 local function liederSeite(text, mitte, b, h)
@@ -1081,16 +1127,16 @@ local function zeichnen(spielt)
     if spielt then balkenBerechnen(16) end  -- raeumt auch gespielte Stuecke weg
     if ansicht == "visu" then visuSeite(text, mitte, b, h)
     elseif ansicht == "lieder" then liederSeite(text, mitte, b, h)
+    elseif ansicht == "settings" then settingsSeite(text, mitte, b, h)
+    elseif ansicht == "reboot" then rebootSeite(text, mitte, b, h)
     else boxenSeite(text, mitte, b, h) end
     win.setVisible(true)
     return
   end
   text(1, 1, (" "):rep(b), nil, colors.purple)
-  text(1, 1, " Visualizer ", colors.white, colors.gray)
-  text(b - 7, 1, " BOXEN ", colors.white, colors.gray)
+  text(1, 1, " Settings ", colors.white, colors.gray)
   mitte(1, pausiert and "PAUSE" or spielt and "JETZT LAEUFT" or "MUSIK-PLAYER", colors.white, colors.purple)
   mitte(3, LIEDER[auswahl].titel, colors.yellow)
-  for _, k in ipairs(modusKnoepfe()) do text(k.x, 4, k.text, colors.white, k.farbe) end
 
   local oben, platz = 5, h - 11
   if spielt then VISUALIZER[visu].zeichnen(text, oben, platz, b)
@@ -1268,7 +1314,8 @@ while true do
   print("P = Start/Pause   S = Stopp")
   print("N = Naechstes     B = Voriges")
   print("Pfeil links/rechts = Spulen")
-  print("L = Lieder  Z = Zufall  W = Wiederholen")
+  print("E = Settings      L = Lieder")
+  print("Z = Zufall        W = Wiederholen")
   print("X = Boxen         V = Visualizer")
   print("+ = Lauter      - = Leiser  (" .. math.floor(STUFEN[stufe] * 100 + 0.5) .. "%)")
 
