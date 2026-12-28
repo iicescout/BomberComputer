@@ -1,7 +1,8 @@
 -- UPDATER FUER ALLE COMPUTER (als startup.lua speichern)
 -- Fragt beim ersten Start, welches Script dieser Computer ausfuehren soll.
 -- Danach holt er bei jedem Start die neueste Version von GitHub.
-local ADRESSE = "https://raw.githubusercontent.com/iicescout/BomberComputer/main/"
+local PROJEKT = "iicescout/BomberComputer"
+local stand = "main"  -- wird durch die Nummer der neuesten Version ersetzt
 local WAHL_DATEI = "updater_wahl"
 
 local function lesen(datei)
@@ -18,9 +19,21 @@ local function schreiben(datei, inhalt)
   f.close()
 end
 
+-- GitHub liefert unter "main" bis zu 5 Minuten lang alte Dateien aus. Mit der
+-- genauen Versionsnummer kommt immer die richtige. Klappt das nicht, bleibt "main".
+local function standHolen()
+  if not http then return end
+  local antwort = http.get("https://api.github.com/repos/" .. PROJEKT .. "/commits/main",
+    { Accept = "application/vnd.github.sha" })
+  if not antwort then return end
+  local nummer = antwort.readAll():match("^%x+$")
+  antwort.close()
+  if nummer and #nummer == 40 then stand = nummer end
+end
+
 local function herunterladen(datei)
   if not http then return nil, "HTTP ist auf dem Server aus" end
-  local antwort, grund = http.get(ADRESSE .. datei)
+  local antwort, grund = http.get("https://raw.githubusercontent.com/" .. PROJEKT .. "/" .. stand .. "/" .. datei)
   if not antwort then return nil, grund or "keine Antwort" end
   local inhalt = antwort.readAll():gsub("\r\n", "\n")
   antwort.close()
@@ -73,8 +86,22 @@ local function aktualisieren(name)
   print("Update installiert!")
 end
 
+-- Der Updater haelt sich auch selbst aktuell (gilt ab dem naechsten Start)
+local function selbstAktualisieren()
+  if shell.getRunningProgram() ~= "startup.lua" then return end
+  local neu = herunterladen("updater.lua")
+  if neu and neu:find("UPDATER FUER ALLE COMPUTER", 1, true) and load(neu, "@startup.lua", "t", {})
+     and neu ~= lesen("startup.lua") then
+    schreiben("startup.lua", neu)
+    print("Updater erneuert.")
+  end
+end
+
 term.clear()
 term.setCursorPos(1, 1)
+standHolen()
+print("Version: " .. stand:sub(1, 7))
+selbstAktualisieren()
 local name = lesen(WAHL_DATEI) or auswaehlen()
 if name then
   aktualisieren(name)
