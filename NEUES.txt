@@ -1,3 +1,6 @@
+28.12.2026 20:50 Uhr  Fusionsreaktor hoechstens Rate 350
+- Die Einspritzrate steigt nur noch bis 350 statt 500
+
 28.12.2026 20:41 Uhr  Fusionsreaktor zeigt FE/t
 - Unter Erzeugt steht, wie viel Energie er gerade macht
 
