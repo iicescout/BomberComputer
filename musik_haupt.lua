@@ -520,9 +520,11 @@ end
 
 -- ---------- Tanzboden ----------
 local boden = nil  -- { muster, wahl, letzte }
-local function bodenMerken(n)
+local boeden = {}  -- Computer-ID -> wann er sich zuletzt gemeldet hat
+local function bodenMerken(n, id)
   if type(n) == "table" and n.typ == "boden" and type(n.muster) == "table" then
     boden = { muster = n.muster, wahl = n.wahl, letzte = os.clock() }
+    boeden[id] = os.clock()
   end
 end
 local function bodenDa() return boden and os.clock() - boden.letzte < 8 end
@@ -1103,7 +1105,7 @@ end
 local function eingabe(event, a, x, y)
   if event == "rednet_message" then
     if y == FERN then return fernBefehl(a, x) end
-    if y == "tanznetz" then bodenMerken(x) end
+    if y == "tanznetz" then bodenMerken(x, a) end
   elseif event == "musik_auto" and autoWunsch then
     local wunsch = autoWunsch
     autoWunsch = nil
@@ -1517,7 +1519,7 @@ end
 -- Schickt dem Tanzboden, wie laut 8 Tonhoehen gerade sind
 local tanzHoehen, tanzSpitze = {}, 0.01
 local function tanzSenden(laeuft)
-  if not rednet.isOpen() then return end
+  if not rednet.isOpen() or not bodenDa() then return end
   if laeuft then
     local h, sp = hoehen, spitze  -- der Visualizer behaelt seine eigenen Werte
     hoehen, spitze = tanzHoehen, tanzSpitze
@@ -1525,7 +1527,11 @@ local function tanzSenden(laeuft)
     tanzHoehen, tanzSpitze = hoehen, spitze
     hoehen, spitze = h, sp
   end
-  rednet.broadcast({ laeuft = laeuft, hoehen = tanzHoehen }, "tanznetz")
+  -- Direkt an die Tanzboeden, damit nicht jeder Computer 10-mal pro Sekunde aufwacht
+  for id, zeit in pairs(boeden) do
+    if os.clock() - zeit < 8 then rednet.send(id, { laeuft = laeuft, hoehen = tanzHoehen }, "tanznetz")
+    else boeden[id] = nil end
+  end
 end
 
 local function anzeigen()

@@ -104,6 +104,7 @@ local function itemPruefen(me, e)
   local filter = { name = e.name }
   local ding = me.getItem(filter)
   e.menge = ding and ding.amount or 0
+  if e.summe then e.menge = e.summe end  -- mehrere Varianten, siehe variantenZaehlen
   e.ohnePattern = nil
   if e.min == 0 or e.menge >= e.min then
     e.zustand, e.auftrag, e.stueck, e.pauseBis = "gut", nil, nil, nil
@@ -160,8 +161,23 @@ local function knappe()
   return liste
 end
 
+-- Verzauberte Werkzeuge oder Traenke liegen in vielen Varianten im Lager, getItem liefert nur
+-- eine davon. Dafuer das ganze Lager lesen und zusammenzaehlen, weil das laenger dauert aber selten
+local function variantenZaehlen(me)
+  local ok, alle = pcall(me.listItems)
+  if not ok or type(alle) ~= "table" then return end
+  local anzahl, summe = {}, {}
+  for _, ding in pairs(alle) do
+    anzahl[ding.name] = (anzahl[ding.name] or 0) + 1
+    summe[ding.name] = (summe[ding.name] or 0) + (ding.amount or 0)
+  end
+  for _, e in ipairs(items) do
+    e.summe = (anzahl[e.name] or 0) > 1 and summe[e.name] or nil
+  end
+end
+
 local function messen()
-  local lagerZeit, funkZeit = -100, -100
+  local lagerZeit, funkZeit, variantenZeit = -100, -100, -100
   while true do
     local me = bridge()
     local ok, verbunden = false, nil
@@ -170,6 +186,15 @@ local function messen()
     elseif not ok or not verbunden then problem = "ME-Netzwerk nicht verbunden"
     else
       problem = nil
+      local mehrere, neu = false, false
+      for _, e in ipairs(items) do
+        mehrere = mehrere or e.summe ~= nil
+        neu = neu or e.zustand == nil or e.menge == nil
+      end
+      if #items > 0 and (neu or os.clock() - variantenZeit >= (mehrere and 5 or 30)) then
+        variantenZaehlen(me)
+        variantenZeit = os.clock()
+      end
       -- Alle Items gleichzeitig fragen, nacheinander wuerde jedes einen eigenen Tick brauchen
       local aufgaben = {}
       for i, e in ipairs(items) do
@@ -212,8 +237,10 @@ local function vorratLesen(abfragen)
   for _, abfrage in ipairs(abfragen) do
     local ok, alle = pcall(me[abfrage])
     if not ok or type(alle) ~= "table" then return end
+    local summe = {}
     for _, ding in pairs(alle) do
-      mengen[ding.name] = math.max(mengen[ding.name] or 0, ding.amount or 0)
+      summe[ding.name] = (summe[ding.name] or 0) + (ding.amount or 0)
+      mengen[ding.name] = math.max(mengen[ding.name] or 0, summe[ding.name])
       if not bekannt[ding.name] then
         bekannt[ding.name] = true
         local titel = sauber(ding.displayName)
@@ -313,6 +340,19 @@ local ZUSTAND = {
   Fehler = { "Fehler", colors.orange },
 }
 
+-- Probleme nach oben, sonst bleibt die Reihenfolge wie eingetragen
+local RANG = { knapp = 1, ["geht nicht"] = 2, Fehler = 2, wenig = 3, baut = 4 }
+local function sortiert()
+  local liste = {}
+  for i, e in ipairs(items) do liste[i] = { e = e, rang = RANG[e.zustand] or 5, nr = i } end
+  table.sort(liste, function(a, b)
+    if a.rang ~= b.rang then return a.rang < b.rang end
+    return a.nr < b.nr
+  end)
+  for i, x in ipairs(liste) do liste[i] = x.e end
+  return liste
+end
+
 local function zeichnen()
   local ziel = peripheral.find("monitor")
   if ziel then ziel.setTextScale(1) else ziel = term.current() end
@@ -389,9 +429,10 @@ local function zeichnen()
     if problem then text(2, 6, problem, colors.red)
     elseif #items == 0 then text(2, 6, "Noch keine Items. Tippe oben auf + Item", colors.lightGray) end
     local platz = h - 7
+    local geordnet = sortiert()
     blaettern(#items, platz)
     for zeile = 1, platz do
-      local e = items[(seite - 1) * platz + zeile]
+      local e = geordnet[(seite - 1) * platz + zeile]
       if e and not problem then
         local y = 4 + zeile
         local z = ZUSTAND[e.zustand] or { "...", colors.gray }
@@ -470,7 +511,7 @@ local function zeichnen()
           itemName(e, 5 + zeile, b - #menge - 3)
           text(b - #menge, 5 + zeile, menge, colors.lightGray)
           flaeche(1, 5 + zeile, b, 1, function()
-            gewaehlt = { name = e.name, titel = e.titel, min = 0, nachschub = true, menge = e.menge, zustand = "gut" }
+            gewaehlt = { name = e.name, titel = e.titel, min = 0, nachschub = true, menge = e.menge }
             items[#items + 1] = gewaehlt
             sichern()
             ansicht, seite = "item", 1

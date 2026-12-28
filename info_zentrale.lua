@@ -18,7 +18,7 @@ if not rednet.isOpen() then error("Kein Modem gefunden!", 0) end
 local farmen = { an = {}, gesamt = 0, letzte = nil }
 local speicher = nil
 local funk = { wert = nil, letzte = 0 }  -- Speicherwerte vom Speicher-Computer
-local reaktor = { wert = nil, letzte = 0 }  -- Werte vom Reaktor-Computer
+local reaktoren = {}  -- Computer-ID -> { wert, name, letzte }
 
 -- ---------- Daten holen ----------
 local function speicherLesen()
@@ -82,11 +82,27 @@ end
 
 -- In Ordnung = Verbindung da, keine Notabschaltung und keine Gefahr.
 -- Ein von Hand ausgeschalteter Reaktor ist auch in Ordnung.
-local function reaktorOk()
-  local w = reaktor.wert
-  if not w or os.clock() - reaktor.letzte >= REAKTOR_TIMEOUT then return false end
+local function reaktorOk(r)
+  local w = r.wert
+  if os.clock() - r.letzte >= REAKTOR_TIMEOUT then return false end
   return not w.fehler and not w.notaus and not w.gesperrt
     and type(w.temp) == "number" and w.temp < 1200
+end
+
+-- Text und Farbe fuer die Startseite, bei mehreren Reaktoren mit Namen
+local function reaktorZeile()
+  local anzahl, schlecht = 0, {}
+  for _, r in pairs(reaktoren) do
+    anzahl = anzahl + 1
+    if not reaktorOk(r) then schlecht[#schlecht + 1] = r.name end
+  end
+  if anzahl <= 1 then
+    if anzahl == 1 and #schlecht == 0 then return "Fission Reactor I.O", colors.lime end
+    return "Fission Reactor n.i.o", colors.red
+  end
+  if #schlecht == 0 then return anzahl .. " Reactors I.O", colors.lime end
+  table.sort(schlecht)
+  return (#schlecht == 1 and schlecht[1] or #schlecht .. " Reactors") .. " n.i.o", colors.red
 end
 
 -- Schutz durch das gemeinsame Passwort. "bomber" kommt vom Updater, ohne Passwort gilt alles als echt
@@ -161,6 +177,7 @@ local function laeuft(c) return c.letzte ~= nil and os.clock() - c.letzte < 16 e
 local scripts = {}   -- Namen aus liste.txt
 local summen = {}    -- Script -> Pruefsumme der neuesten Version
 local stand = nil    -- Nummer der neuesten Version
+local neues = {}     -- Zeilen aus NEUES.txt, das Neueste oben
 local function listeLesen(text)
   local neu = {}
   for name in text:gmatch("[%w_%-]+") do
@@ -196,6 +213,11 @@ local function versionLaden(nummer)
   if not liste then return false end
   listeLesen(liste)
   dateiSchreiben(LISTE_DATEI, liste)
+  local text = holen(roh .. "NEUES.txt")
+  if text then
+    neues = {}
+    for zeile in (text .. "\n"):gmatch("(.-)\n") do neues[#neues + 1] = zeile:gsub("[^ -~]", "?") end
+  end
   if not nummer then return false end
 
   local neu, alles, aufgaben = {}, true, {}
@@ -274,7 +296,7 @@ end
 local lager = nil  -- letzte Meldung der Lageruebersicht: { problem, knapp, letzte }
 
 -- ---------- Seiten ----------
-local ansicht = "start"       -- oder "scripts" oder "computer"
+local ansicht = "start"       -- oder "scripts", "computer", "neues"
 local gewaehlt = nil          -- Script, dessen Computer gezeigt werden
 local seite = 1
 local sicher = { was = nil, zeit = -100 }  -- was zum ersten Mal angetippt wurde
@@ -391,7 +413,10 @@ local function scriptsSeite(win, b, h)
   win.write(info)
   if #scripts <= 12 then  -- sonst stehen dort die Knoepfe zum Blaettern
     local version = "Version " .. (stand and stand:sub(1, 7) or "unbekannt")
-    text(win, b - #version, h, version, colors.gray)
+    text(win, b - #version - 10, h, version, colors.gray)
+    if #neues > 0 then
+      knopf(win, b - 8, h, 9, "Neues", colors.blue, function() ansicht, seite = "neues", 1 end)
+    end
   end
   local _, anzahl = veralteteZiele()
   if anzahl > 0 then
@@ -400,6 +425,34 @@ local function scriptsSeite(win, b, h)
       fragt("alle") and colors.red or colors.blue, function()
         if bestaetigt("alle") then neustarten((veralteteZiele())) end
       end)
+  end
+end
+
+-- Was sich geaendert hat. Zeilen ohne "-" sind Ueberschriften
+local function neuesSeite(win, b, h)
+  local zeilen = {}
+  for _, zeile in ipairs(neues) do
+    local einzug = zeile:sub(1, 1) == "-" and "  " or ""
+    local farbe = einzug == "" and colors.yellow or colors.white
+    local rest = zeile
+    while #rest > b - 3 do  -- an Leerzeichen umbrechen
+      local bis = rest:sub(1, b - 3):match("^.*() ") or b - 3
+      zeilen[#zeilen + 1] = { rest:sub(1, bis), farbe }
+      rest = einzug .. rest:sub(bis + 1)
+    end
+    zeilen[#zeilen + 1] = { rest, farbe }
+  end
+  local platz = h - 4
+  local seiten = math.max(1, math.ceil(#zeilen / platz))
+  seite = math.min(seite, seiten)
+  for i = 1, platz do
+    local z = zeilen[(seite - 1) * platz + i]
+    if z then text(win, 2, 2 + i, z[1], z[2]) end
+  end
+  if seiten > 1 then
+    knopf(win, b - 21, h, 9, "< VOR.", colors.gray, function() seite = (seite - 2) % seiten + 1 end)
+    text(win, b - 11, h, seite .. "/" .. seiten, colors.lightGray)
+    knopf(win, b - 8, h, 8, "WEIT. >", colors.gray, function() seite = seite % seiten + 1 end)
   end
 end
 
@@ -434,8 +487,8 @@ end
 
 local function farmenZeichnen(win, breite, h)
   ueberschrift(win, 2, breite - 2, "AKTIVE FARMEN")
-  if reaktorOk() then text(win, 2, 6, "Fission Reactor I.O", colors.lime)
-  else text(win, 2, 6, "Fission Reactor n.i.o", colors.red) end
+  local rText, rFarbe = reaktorZeile()
+  text(win, 2, 6, rText:sub(1, breite - 2), rFarbe)
 
   if lager then  -- nur, wenn es eine Lageruebersicht gibt
     local text1, farbe = "Lager I.O", colors.lime
@@ -529,7 +582,7 @@ local function zeichnen()
   win.setCursorPos(1, 1)
   win.write((" "):rep(b))
   win.setCursorPos(math.floor((b - 12) / 2) + 1, 1)
-  local titel = ansicht == "start" and "INFOZENTRALE" or ansicht == "scripts" and "SEITEN" or "COMPUTER"
+  local titel = ansicht == "start" and "INFOZENTRALE" or ansicht == "scripts" and "SEITEN" or ansicht == "neues" and "NEUIGKEITEN" or "COMPUTER"
   win.write((" "):rep(math.floor((12 - #titel) / 2)) .. titel)
   knoepfe = {}
   if ansicht == "start" then
@@ -539,10 +592,12 @@ local function zeichnen()
     end)
   else
     knopf(win, 1, 1, 10, "< Zurueck", colors.gray, function()
-      ansicht, seite = ansicht == "computer" and "scripts" or "start", 1
+      ansicht, seite = ansicht ~= "scripts" and "scripts" or "start", 1
       seitenOffen = ansicht ~= "start"
     end)
-    if ansicht == "scripts" then scriptsSeite(win, b, h) else computerSeite(win, b, h) end
+    if ansicht == "scripts" then scriptsSeite(win, b, h)
+    elseif ansicht == "neues" then neuesSeite(win, b, h)
+    else computerSeite(win, b, h) end
     win.setVisible(true)
     return
   end
@@ -562,7 +617,8 @@ local function empfangen()
     if type(n) ~= "table" then n = {} end
     if protokoll == REAKTOR_PROTOKOLL then
       if n.typ == "reaktor" and type(n.werte) == "table" and echt(n) then
-        reaktor = { wert = n.werte, letzte = os.clock() }
+        reaktoren[id] = { wert = n.werte, letzte = os.clock(),
+          name = type(n.name) == "string" and n.name or "Reaktor " .. id }
       end
     elseif protokoll == "lagernetz" then
       if n.typ == "lager" and type(n.knapp) == "table" and echt(n) then

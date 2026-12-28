@@ -57,7 +57,7 @@ und in den Settings den Umkreis einstellen (8, 16, 32 oder 64 Blöcke).
 
 1. Musikdatei am PC auf `konverter/Lied umwandeln.bat` ziehen (benötigt [uv](https://docs.astral.sh/uv)).
 2. Die Teile aus `konverter/fertig` mit `import` auf den Musik-Computer oder die Speicher-Computer laden,
-   höchstens 2 volle Teile (je 480 KB) pro Speicher-Computer.
+   höchstens 2 volle Teile (je 464 KB) pro Speicher-Computer.
 3. Der Player findet das Lied von selbst.
 
 Musikdateien sind hier nicht enthalten.

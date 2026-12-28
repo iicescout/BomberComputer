@@ -17,6 +17,29 @@ peripheral.find("modem", rednet.open)
 
 local daten = nil   -- letzte Werte
 local letzte = nil  -- wann sie kamen
+local eigener = false   -- true, wenn dieser Computer selbst an einem Reaktor steht
+local reaktoren = {}    -- Werte per Funk: Computer-ID -> { werte, name, letzte }
+
+-- Welcher Reaktor gerade gezeigt wird. Bei mehreren wechselt es alle 5 Sekunden,
+-- gibt es irgendwo ein Problem, sind nur noch die betroffenen zu sehen
+local function auswaehlen()
+  if eigener then return daten, letzte end
+  local alle, probleme = {}, {}
+  for id, e in pairs(reaktoren) do
+    e.id = id
+    alle[#alle + 1] = e
+    local w = e.werte
+    if w.notaus or w.fehler or w.gesperrt or os.clock() - e.letzte >= TIMEOUT
+       or type(w.temp) == "number" and w.temp >= 1000 then
+      probleme[#probleme + 1] = e
+    end
+  end
+  local liste = #probleme > 0 and probleme or alle
+  if #liste == 0 then return nil end
+  table.sort(liste, function(a, b) return a.id < b.id end)
+  local e = liste[math.floor(os.clock() / 5) % #liste + 1]
+  return e.werte, e.letzte, #alle > 1 and e.name or nil
+end
 
 -- Grund der letzten Notabschaltung, bleibt bis zum Neustart von Hand stehen
 local DATEI = "reaktor_notaus"
@@ -179,10 +202,9 @@ local function zeichnen()
 
   win.setBackgroundColor(colors.black)
   win.clear()
-  leiste(1, NAME, colors.blue)
-
-  local d = daten
-  if not d or os.clock() - letzte >= TIMEOUT then
+  local d, seit, name = auswaehlen()
+  leiste(1, name and name:sub(1, b) or NAME, colors.blue)
+  if not d or os.clock() - seit >= TIMEOUT then
     text(2, 3, "Keine Verbindung", colors.red)
   elseif d.fehler then
     text(2, 3, "Reaktor nicht lesbar:", colors.red)
@@ -230,9 +252,9 @@ local function lesen()
     if gefunden and p then
       local w = auslesen(p)
       w.notaus = notaus
-      daten, letzte = w, os.clock()
+      daten, letzte, eigener = w, os.clock(), true
       if rednet.isOpen() then
-        rednet.broadcast(signiert({ typ = "reaktor", werte = daten }), PROTOKOLL)
+        rednet.broadcast(signiert({ typ = "reaktor", werte = daten, name = os.getComputerLabel() }), PROTOKOLL)
       end
     end
     pcall(zeichnen)  -- ein Anzeigefehler darf den Waechter nicht stoppen
@@ -242,9 +264,10 @@ end
 
 local function empfangen()
   while true do
-    local _, n = rednet.receive(PROTOKOLL)
+    local id, n = rednet.receive(PROTOKOLL)
     if type(n) == "table" and n.typ == "reaktor" and type(n.werte) == "table" and echt(n) then
-      daten, letzte = n.werte, os.clock()
+      reaktoren[id] = { werte = n.werte, letzte = os.clock(),
+        name = type(n.name) == "string" and n.name or "Reaktor " .. id }
     end
   end
 end

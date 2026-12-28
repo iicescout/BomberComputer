@@ -1,0 +1,17 @@
+28.12.2026 Schneller, mehr Platz, mehrere Reaktoren
+- Computer starten schneller, wenn es nichts Neues gibt
+- Der Updater braucht auf vollen Speichern viel weniger Platz
+- Lager: Items mit mehreren Varianten werden richtig gezaehlt
+- Lager: knappe Items stehen ganz oben
+- Der Musik-Takt geht nur noch an die Tanzboeden
+- Mehrere Reaktoren werden mit Namen unterschieden
+- Neu: diese Seite
+
+28.12.2026 Lageruebersicht fuer AE2
+- Zeigt Mengen, Mod und Zustand fast in Echtzeit
+- Bestellt auf Wunsch selbst Nachschub
+
+28.12.2026 Stabiler und sicherer
+- Abgestuerzte Scripts starten von selbst neu
+- Fehlerhafte Updates werden zurueckgenommen
+- Passwort fuer Funkbefehle (freiwillig)

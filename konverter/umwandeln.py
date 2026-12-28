@@ -9,7 +9,7 @@ import imageio_ffmpeg
 import numpy as np
 from numba import njit
 
-TEIL = 60 * 8192          # 480 KB: unter dem Upload-Limit, 2 Teile fuellen einen Computer
+TEIL = 58 * 8192          # 464 KB: 2 Teile pro Computer, dazu bleibt Platz fuer Updates
 HIER = os.path.dirname(os.path.abspath(__file__))
 FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 
