@@ -428,13 +428,19 @@ local function scriptsSeite(win, b, h)
   end
 end
 
--- Was sich geaendert hat. Zeilen ohne "-" sind Ueberschriften
-local function neuesSeite(win, b, h)
+-- Datum und Uhrzeit rechts in der Titelleiste, auf schmalen Bildschirmen ist dort kein Platz
+local function uhrZeichnen(win, b)
+  if b < 60 then return end
   local uhr = os.date("%d.%m.%Y %H:%M") .. " Uhr"
   win.setCursorPos(b - #uhr, 1)
   win.setBackgroundColor(colors.blue)
   win.setTextColor(colors.white)
   win.write(uhr)
+end
+
+-- Was sich geaendert hat. Zeilen ohne "-" sind Ueberschriften
+local function neuesSeite(win, b, h)
+  uhrZeichnen(win, b)
   local zeilen = {}
   for _, zeile in ipairs(neues) do
     local einzug = zeile:sub(1, 1) == "-" and "  " or ""
@@ -595,6 +601,7 @@ local function zeichnen()
       ansicht, seite, seitenOffen = "scripts", 1, true
       os.queueEvent("info_pruefen")
     end)
+    uhrZeichnen(win, b)
   else
     knopf(win, 1, 1, 10, "< Zurueck", colors.gray, function()
       ansicht, seite = ansicht ~= "scripts" and "scripts" or "start", 1
