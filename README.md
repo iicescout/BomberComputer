@@ -20,6 +20,7 @@ Zum Wechseln: `delete updater_wahl` und `reboot`.
 | `musik_speicher` | Zusatzcomputer, der Musikdateien für den Player bereithält |
 | `musik_fernbedienung` | Player vom Pocket Computer aus steuern (Funkmodem nötig) |
 | `fissionreactor_mekansim` | Anzeige und Notabschaltung für den Mekanism Fission Reactor |
+| `fusionreactor_mekanism` | Regelt die Reaktivität beim Fusionsreaktor (Better Fusion Reactor) von selbst |
 | `schild_monitor` | Raumschild über einer Tür |
 | `schilder_zentrale` | Raumschilder per Funk ändern |
 | `info_zentrale` | Übersicht über Farmen, Reaktor und Energiespeicher |

@@ -379,7 +379,7 @@ local function kacheln(win, b, h, anzahl, kachel)
   end
 end
 
-local KURZ = { fissionreactor_mekansim = "Fission Reactor", lager_ae2 = "Lager AE2" }
+local KURZ = { fissionreactor_mekansim = "Fission Reactor", fusionreactor_mekanism = "Fusion Reactor", lager_ae2 = "Lager AE2" }
 local function schoenerName(script)
   if KURZ[script] then return KURZ[script] end
   return (script:gsub("_", " "):gsub("(%a)(%a*)", function(a, rest) return a:upper() .. rest end))

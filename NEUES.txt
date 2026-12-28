@@ -1,3 +1,7 @@
+28.12.2026 20:17 Uhr  Fusionsreaktor regelt sich selbst
+- Neues Script fusionreactor_mekanism fuer den Reaktor-Computer
+- Haelt CR an TR und zeigt Effizienz, Fehlerlevel und Brennstoff
+
 28.12.2026 10:13 Uhr  Farmen bearbeiten
 - Am Farm-Computer 1 druecken, dann E
 - Name, Anschluss und Platz aendern oder Farm loeschen

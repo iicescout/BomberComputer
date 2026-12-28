@@ -3,6 +3,7 @@ musik_haupt
 musik_speicher
 musik_fernbedienung
 fissionreactor_mekansim
+fusionreactor_mekanism
 schild_monitor
 schilder_zentrale
 info_zentrale
