@@ -1,3 +1,5 @@
 *.dfpwm
 *.mp3
 *.wav
+konverter/fertig/
+__pycache__/

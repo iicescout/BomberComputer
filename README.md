@@ -18,6 +18,7 @@ Zum Wechseln: `delete updater_wahl` und `reboot`.
 | `tanzboden` | Tanzboden, der auf die Musik reagiert |
 | `musik_haupt` | Musik-Player mit Visualizern und Boxen-Auswahl |
 | `musik_speicher` | Zusatzcomputer, der Musikdateien für den Player bereithält |
+| `musik_fernbedienung` | Player vom Pocket Computer aus steuern (Funkmodem nötig) |
 | `fissionreactor_mekansim` | Anzeige und Notabschaltung für den Mekanism Fission Reactor |
 | `schild_monitor` | Raumschild über einer Tür |
 | `schilder_zentrale` | Raumschilder per Funk ändern |
@@ -28,5 +29,12 @@ Zum Wechseln: `delete updater_wahl` und `reboot`.
 
 Eigene Einstellungen bleiben auf dem Computer und werden von Updates nicht überschrieben:
 `farmen_config` (Farmen und Relays) und `detector_spieler` (Spielernamen).
+
+## Eigene Lieder hinzufügen
+
+1. Musikdatei am PC auf `konverter/Lied umwandeln.bat` ziehen (benötigt [uv](https://docs.astral.sh/uv)).
+2. Die Teile aus `konverter/fertig` mit `import` auf den Musik-Computer oder die Speicher-Computer laden,
+   höchstens 3 Teile pro Speicher-Computer.
+3. Der Player findet das Lied von selbst.
 
 Musikdateien sind hier nicht enthalten.

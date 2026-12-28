@@ -1,11 +1,12 @@
 -- MUSIK-PLAYER MIT VISUALIZER (als startup.lua speichern)
 -- Monitor 5 breit x 3 hoch, beliebig viele Speaker
 -- ===== HIER ANPASSEN =====
--- dateien: * steht fuer beliebige Zeichen, Teile laufen der Reihe nach
--- teile:   so viele Dateien gehoeren zum Lied, egal auf welchem Computer sie liegen
-local LIEDER = {
-  { titel = "Demon Slayer Intro", dateien = "musik*.dfpwm", teile = 2 },
-  { titel = "Zombie", dateien = "zombie*.dfpwm", teile = 4 },
+-- Lieder werden automatisch gefunden, hier und auf den Speicher-Computern:
+--   Mein_Lied.1v3.dfpwm, Mein_Lied.2v3.dfpwm ... = "Mein Lied" in 3 Teilen
+-- Nur fuer aeltere Dateien ohne diesen Namen stehen Titel und Teile hier:
+local BEKANNT = {
+  musik = { titel = "Demon Slayer Intro", teile = 2 },
+  zombie = { titel = "Zombie", teile = 4 },
 }
 -- Nur fuer den allerersten Start, danach stellst du die Boxen am Monitor ein.
 -- Welche Boxen spielen: 1 = nur eine (kein Echo), 2 = zwei, "alle" = alle,
@@ -23,6 +24,7 @@ local STUECK = 8 * 1024
 
 peripheral.find("modem", rednet.open)
 
+local LIEDER = {}     -- alle gefundenen Lieder, nach Titel sortiert
 local auswahl = 1      -- aktuelles Lied
 local startzeit = nil  -- wann die Musik angefangen hat, nil = noch nicht
 local beginn = 0       -- Stelle im Lied, ab der gespielt wird (nach dem Spulen)
@@ -196,23 +198,66 @@ end
 local fern = {}      -- Dateiname -> { id, groesse }
 local fehler = nil   -- Meldung fuer den Monitor
 
+-- Zerlegt einen Dateinamen in Lied, Teil und Anzahl der Teile
+local function zerlegen(datei)
+  local lied, teil, von = datei:match("^(.+)%.(%d+)v(%d+)%.dfpwm$")
+  if lied then return lied, tonumber(teil), tonumber(von) end
+  lied, teil = datei:match("^(.-)(%d*)%.dfpwm$")
+  if not lied then return nil end
+  if lied == "" then lied = datei end
+  return lied, tonumber(teil) or 1, nil
+end
+
+local function liederLaden()
+  local alt = LIEDER[auswahl] and LIEDER[auswahl].schluessel
+  local lieder = {}
+  local function dazu(datei)
+    local name, teil, von = zerlegen(datei)
+    if not name then return end
+    local bekannt = BEKANNT[name] or {}
+    local lied = lieder[name] or { schluessel = name, dateien = {}, hoechster = 0,
+      titel = bekannt.titel or name:gsub("_", " "), teile = von or bekannt.teile }
+    lied.dateien[teil] = lied.dateien[teil] or datei
+    lied.hoechster = math.max(lied.hoechster, teil)
+    lieder[name] = lied
+  end
+  for _, datei in ipairs(fs.find("*.dfpwm")) do dazu(datei) end
+  for datei in pairs(fern) do dazu(datei) end
+
+  LIEDER = {}
+  for _, lied in pairs(lieder) do
+    lied.teile = lied.teile or lied.hoechster
+    LIEDER[#LIEDER + 1] = lied
+  end
+  table.sort(LIEDER, function(a, b)
+    if a.titel:lower() ~= b.titel:lower() then return a.titel:lower() < b.titel:lower() end
+    return a.schluessel < b.schluessel
+  end)
+  if #LIEDER == 0 then
+    LIEDER[1] = { schluessel = "", titel = "Keine Lieder gefunden", dateien = {}, teile = 1 }
+  end
+  auswahl = 1
+  for i, lied in ipairs(LIEDER) do
+    if lied.schluessel == alt then auswahl = i end
+  end
+end
+
 local function speicherMerken(id, n)
   if type(n) ~= "table" or n.typ ~= "dateien" or type(n.dateien) ~= "table" then return end
   for name, eintrag in pairs(fern) do
     if eintrag.id == id then fern[name] = nil end
   end
   for name, groesse in pairs(n.dateien) do fern[name] = { id = id, groesse = groesse } end
+  liederLaden()
 end
 
-local function dateien()
-  local muster = LIEDER[auswahl].dateien
-  local liste, schon = fs.find(muster), {}
-  for _, name in ipairs(liste) do schon[name] = true end
-  local lua = "^" .. muster:gsub("[%.%-%+]", "%%%0"):gsub("%*", ".*") .. "$"
-  for name in pairs(fern) do
-    if not schon[name] and name:match(lua) then liste[#liste + 1] = name end
+-- Alle vorhandenen Teile eines Liedes in der richtigen Reihenfolge
+local function dateien(lied)
+  lied = lied or LIEDER[auswahl]
+  local liste = {}
+  for teil = 1, lied.teile do
+    if lied.dateien[teil] then liste[#liste + 1] = lied.dateien[teil] end
   end
-  table.sort(liste)
   return liste
 end
 
@@ -221,14 +266,91 @@ local function groesse(datei)
   return fern[datei] and fern[datei].groesse or 0
 end
 
-local function laengeBerechnen()
+local function laenge(lied)
   local bytes = 0
-  for _, datei in ipairs(dateien()) do bytes = bytes + groesse(datei) end
-  dauer = bytes * 8 / RATE
+  for _, datei in ipairs(dateien(lied)) do bytes = bytes + groesse(datei) end
+  return bytes * 8 / RATE
 end
 
-local function vollstaendig()
-  return #dateien() >= (LIEDER[auswahl].teile or 1)
+local function laengeBerechnen() dauer = laenge() end
+
+local function vollstaendig(lied)
+  lied = lied or LIEDER[auswahl]
+  return #dateien(lied) >= lied.teile
+end
+
+-- ---------- Reihenfolge der Lieder ----------
+local WIEDERHOLEN = { "aus", "alle", "eins" }
+local modus = { zufall = false, wdh = "alle" }
+local MODUS_DATEI = "musik_modus"
+if fs.exists(MODUS_DATEI) then
+  local f = fs.open(MODUS_DATEI, "r")
+  local zufall, wdh = f.readAll():match("^(%a+) (%a+)$")
+  f.close()
+  modus = { zufall = zufall == "ja", wdh = wdh or "alle" }
+end
+
+local function modusAendern(befehl)
+  if befehl == "zufall" then modus.zufall = not modus.zufall
+  else
+    for i, name in ipairs(WIEDERHOLEN) do
+      if name == modus.wdh then
+        modus.wdh = WIEDERHOLEN[i % #WIEDERHOLEN + 1]
+        break
+      end
+    end
+  end
+  local f = fs.open(MODUS_DATEI, "w")
+  f.write((modus.zufall and "ja " or "nein ") .. modus.wdh)
+  f.close()
+end
+
+local gespielt = {}  -- vorige Lieder, damit "zurueck" auch bei Zufall stimmt
+local function liedSetzen(nr)
+  auswahl = nr
+  beginn, fehler = 0, nil
+  laengeBerechnen()
+end
+
+local function liedWaehlen(schluessel)
+  for i, lied in ipairs(LIEDER) do
+    if lied.schluessel == schluessel then
+      gespielt[#gespielt + 1] = LIEDER[auswahl].schluessel
+      liedSetzen(i)
+      return true
+    end
+  end
+  return false
+end
+
+-- von_selbst = das Lied ist zu Ende. Gibt false zurueck, wenn Schluss sein soll.
+local function naechstesLied(von_selbst)
+  if von_selbst and modus.wdh == "eins" then
+    liedSetzen(auswahl)
+    return true
+  end
+  local andere = {}  -- vollstaendige Lieder in der Reihenfolge nach diesem
+  for i = 1, #LIEDER - 1 do
+    local nr = (auswahl - 1 + i) % #LIEDER + 1
+    if vollstaendig(LIEDER[nr]) then andere[#andere + 1] = nr end
+  end
+  local nr = andere[1] or auswahl
+  if modus.zufall and #andere > 0 then nr = andere[math.random(#andere)]
+  elseif von_selbst and modus.wdh == "aus" and nr <= auswahl then return false end
+  gespielt[#gespielt + 1] = LIEDER[auswahl].schluessel
+  if #gespielt > 50 then table.remove(gespielt, 1) end
+  liedSetzen(nr)
+  return true
+end
+
+local function vorigesLied()
+  if modus.zufall then
+    local schluessel = table.remove(gespielt)
+    for i, lied in ipairs(LIEDER) do
+      if lied.schluessel == schluessel then return liedSetzen(i) end
+    end
+  end
+  liedSetzen((auswahl - 2) % #LIEDER + 1)
 end
 
 local nummer = 0
@@ -256,6 +378,7 @@ end
 -- Laedt immer einige Sekunden voraus, damit die Musik nicht stockt
 local VORRAT = 6
 local vorrat, allesGeladen = {}, false
+local zuEnde = false  -- true, wenn ein Lied bis zum Schluss gelaufen ist
 
 local function laden()
   local weg = math.floor(beginn * RATE / 8)  -- so viele Bytes ueberspringen
@@ -324,6 +447,7 @@ local function abspielen()
   end
   -- Der Rest liegt noch im Speaker, also bis zum Ende warten
   while startzeit and position() < anfang / RATE - 0.05 do sleep(0.2) end
+  zuEnde = not fehler
 end
 
 -- ---------- Visualizer ----------
@@ -682,7 +806,7 @@ end
 
 local KNOPF = 10  -- Breite der Knoepfe LEISER und LAUTER
 local monB, monH = 0, 0
-local ansicht = "player"  -- oder "boxen", "zuordnen", "visu"
+local ansicht = "player"  -- oder "boxen", "zuordnen", "visu", "lieder"
 local zuordnung = nil     -- laufende Zuordnung: { karte, nr, anzahl }
 
 -- Auf der Boxen-Seite hat jede Box ein Feld am Rand, auf ihrer Hoehe
@@ -707,10 +831,72 @@ local function visuFeld(i)
   return 2 + spalte * (breite + 2), 3 + (i - 1 - spalte * reihen) * 3, breite
 end
 
+-- Knoepfe unter dem Titel
+local function modusKnoepfe()
+  local x = math.floor((monB - 31) / 2) + 1
+  return {
+    { x = x, text = " LIEDER ", farbe = colors.blue, befehl = "lieder" },
+    { x = x + 10, text = " ZUFALL ", farbe = modus.zufall and colors.green or colors.gray, befehl = "zufall" },
+    { x = x + 20, text = " WDH: " .. (modus.wdh:upper() .. "    "):sub(1, 5),
+      farbe = modus.wdh ~= "aus" and colors.green or colors.gray, befehl = "wdh" },
+  }
+end
+
+-- Liederliste: 7 Lieder pro Seite, jedes 2 Zeilen hoch
+local PRO_SEITE = 7
+local seite = 1
+local function seiten() return math.max(1, math.ceil(#LIEDER / PRO_SEITE)) end
+
+-- ---------- Fernbedienung ----------
+-- Befehle gelten nur mit der PIN, die auf dem Musik-Computer steht
+local FERN = "musikfern"
+local PIN_DATEI = "musik_pin"
+local pin
+if fs.exists(PIN_DATEI) then
+  local f = fs.open(PIN_DATEI, "r")
+  pin = f.readAll()
+  f.close()
+else
+  pin = tostring(math.random(1000, 9999))
+  local f = fs.open(PIN_DATEI, "w")
+  f.write(pin)
+  f.close()
+end
+local FERN_BEFEHLE = { start = true, s = true, n = true, b = true, vor = true, rueck = true,
+                       ["+"] = true, ["-"] = true, zufall = true, wdh = true, lied = true }
+
+local function fernBefehl(id, n)
+  if type(n) ~= "table" or not n.befehl then return nil end
+  local ok = n.pin == pin
+  rednet.send(id, { typ = "antwort", ok = ok }, FERN)
+  if ok and FERN_BEFEHLE[n.befehl] then return n.befehl, n.wert end
+end
+
+local function fernSenden(spielt)
+  if not rednet.isOpen() then return end
+  local lieder = {}
+  for i, lied in ipairs(LIEDER) do
+    lieder[i] = { schluessel = lied.schluessel, titel = lied.titel, ok = vollstaendig(lied) }
+  end
+  rednet.broadcast({ typ = "status", titel = LIEDER[auswahl].titel, spielt = spielt,
+    pausiert = pausiert, pos = spielt and position() or 0, dauer = dauer, laut = STUFEN[stufe],
+    zufall = modus.zufall, wdh = modus.wdh, auswahl = auswahl, lieder = lieder }, FERN)
+end
+
 -- Uebersetzt Tasten und Tipps auf den Monitor in einen Befehl
 local function eingabe(event, a, x, y)
-  if event == "char" then
+  if event == "rednet_message" then
+    if y == FERN then return fernBefehl(a, x) end
+  elseif event == "char" then
     a = a:lower()
+    if ansicht == "lieder" then
+      local nr = tonumber(a) and (seite - 1) * PRO_SEITE + tonumber(a)
+      if a == "l" or a == "x" then return "zurueck" end
+      if LIEDER[nr] then return "lied", LIEDER[nr].schluessel end
+    end
+    if a == "l" and ansicht == "player" then return "lieder" end
+    if a == "w" and ansicht == "player" then return "wdh" end
+    if a == "z" and ansicht == "player" then return "zufall" end
     if ansicht == "visu" then
       if a == "v" or a == "x" then return "zurueck" end
       local nr = tonumber(a) == 0 and 10 or tonumber(a)
@@ -723,6 +909,14 @@ local function eingabe(event, a, x, y)
     return a == "p" and "start" or a
   elseif event == "key" then
     return a == keys.right and "vor" or a == keys.left and "rueck" or nil
+  elseif event == "monitor_touch" and ansicht == "lieder" then
+    if y >= monH - 1 then
+      return x <= 12 and "seite" or x > monB - 12 and "seite" or "zurueck", x <= 12 and -1 or 1
+    end
+    local zeile = math.floor((y - 3) / 2) + 1
+    local lied = zeile >= 1 and zeile <= PRO_SEITE and LIEDER[(seite - 1) * PRO_SEITE + zeile]
+    if lied then return "lied", lied.schluessel end
+    return nil
   elseif event == "monitor_touch" and ansicht == "visu" then
     for i = 1, #VISUALIZER do
       local fx, fy, breite = visuFeld(i)
@@ -742,6 +936,12 @@ local function eingabe(event, a, x, y)
   elseif event == "monitor_touch" then
     if y <= 2 and x > monB - 9 then return "boxen" end
     if y <= 2 and x <= 13 then return "visu" end
+    if y == 3 then return "lieder" end
+    if y == 4 then
+      for _, k in ipairs(modusKnoepfe()) do
+        if x >= k.x and x < k.x + #k.text then return k.befehl end
+      end
+    end
     if y >= monH - 1 then
       if x <= KNOPF + 1 then return "-" end
       if x >= monB - KNOPF then return "+" end
@@ -759,6 +959,11 @@ end
 local function boxenBefehl(befehl, wert, still)
   if befehl == "boxen" then ansicht = "boxen"
   elseif befehl == "visu" then ansicht = "visu"
+  elseif befehl == "lieder" then
+    ansicht = "lieder"
+    seite = math.ceil(auswahl / PRO_SEITE)
+  elseif befehl == "seite" then seite = (seite - 1 + wert) % seiten() + 1
+  elseif befehl == "zufall" or befehl == "wdh" then modusAendern(befehl)
   elseif befehl == "visuwahl" then
     visuWaehlen(wert)
     ansicht = "player"
@@ -770,6 +975,30 @@ local function boxenBefehl(befehl, wert, still)
     return true
   end
   return false
+end
+
+local function liederSeite(text, mitte, b, h)
+  text(1, 1, (" "):rep(b), nil, colors.purple)
+  mitte(1, "LIEDER  (" .. #LIEDER .. ")", colors.white, colors.purple)
+  seite = math.min(seite, seiten())
+  for zeile = 1, PRO_SEITE do
+    local nr = (seite - 1) * PRO_SEITE + zeile
+    local lied = LIEDER[nr]
+    if lied then
+      local y, ganz = 1 + zeile * 2, vollstaendig(lied)
+      local info = ganz and zeit(laenge(lied)) or #dateien(lied) .. " von " .. lied.teile .. " Teilen"
+      local farbe = nr == auswahl and colors.green or colors.gray
+      text(2, y, (" "):rep(b - 2), nil, farbe)
+      text(3, y, (zeile .. ") " .. lied.titel):sub(1, b - #info - 6), colors.white, farbe)
+      text(b - 1 - #info, y, info, ganz and colors.white or colors.orange, farbe)
+    end
+  end
+  if seiten() > 1 then
+    text(2, h, "  < VOR.  ", colors.white, colors.gray)
+    text(b - 10, h, "  WEIT. > ", colors.white, colors.gray)
+    mitte(h - 1, "Seite " .. seite .. " von " .. seiten(), colors.lightGray)
+  end
+  mitte(h, "  ZURUECK  ", colors.white, colors.blue)
 end
 
 local function visuSeite(text, mitte, b, h)
@@ -850,7 +1079,9 @@ local function zeichnen(spielt)
   win.clear()
   if ansicht ~= "player" then
     if spielt then balkenBerechnen(16) end  -- raeumt auch gespielte Stuecke weg
-    if ansicht == "visu" then visuSeite(text, mitte, b, h) else boxenSeite(text, mitte, b, h) end
+    if ansicht == "visu" then visuSeite(text, mitte, b, h)
+    elseif ansicht == "lieder" then liederSeite(text, mitte, b, h)
+    else boxenSeite(text, mitte, b, h) end
     win.setVisible(true)
     return
   end
@@ -859,6 +1090,7 @@ local function zeichnen(spielt)
   text(b - 7, 1, " BOXEN ", colors.white, colors.gray)
   mitte(1, pausiert and "PAUSE" or spielt and "JETZT LAEUFT" or "MUSIK-PLAYER", colors.white, colors.purple)
   mitte(3, LIEDER[auswahl].titel, colors.yellow)
+  for _, k in ipairs(modusKnoepfe()) do text(k.x, 4, k.text, colors.white, k.farbe) end
 
   local oben, platz = 5, h - 11
   if spielt then VISUALIZER[visu].zeichnen(text, oben, platz, b)
@@ -878,7 +1110,7 @@ local function zeichnen(spielt)
     if fehler then mitte(h - 4, fehler, colors.red)
     elseif vollstaendig() then mitte(h - 4, "Laenge " .. zeit(dauer), colors.lightGray)
     else
-      mitte(h - 4, "Nur " .. #dateien() .. " von " .. (LIEDER[auswahl].teile or 1) .. " Teilen gefunden",
+      mitte(h - 4, "Nur " .. #dateien() .. " von " .. LIEDER[auswahl].teile .. " Teilen gefunden",
         colors.orange)
     end
   end
@@ -914,24 +1146,23 @@ local function tanzSenden(laeuft)
 end
 
 local function anzeigen()
+  local runde = 0
   while true do
     zeichnen(true)
     tanzSenden(startzeit ~= nil)
+    if runde % 10 == 0 then fernSenden(true) end
+    runde = runde + 1
     sleep(0.1)
   end
-end
-
-local function liedWechseln(richtung)
-  auswahl = (auswahl - 1 + richtung) % #LIEDER + 1
-  beginn, fehler = 0, nil
-  laengeBerechnen()
 end
 
 -- Laeuft neben der Musik. Gibt es zurueck, wird die Musik angehalten.
 local weiter = false  -- true = danach an der Stelle "beginn" weiterspielen
 local function bedienen()
   while true do
-    local befehl, wert = eingabe(os.pullEvent())
+    local event, a, x, y = os.pullEvent()
+    if event == "rednet_message" and y == PROTOKOLL then speicherMerken(a, x) end
+    local befehl, wert = eingabe(event, a, x, y)
     local pos = position()
     if boxenBefehl(befehl, wert, false) and not pausiert then
       beginn = pos  -- mit den neuen Boxen an derselben Stelle weiter
@@ -949,13 +1180,18 @@ local function bedienen()
       weiter = true
       break
     elseif befehl == "n" then
-      liedWechseln(1)
+      naechstesLied(false)
       pausiert = false
       weiter = true
       break
     elseif befehl == "b" then
       -- Am Anfang zum vorigen Lied, sonst dieses Lied von vorn
-      liedWechseln(pos < 3 and -1 or 0)
+      if pos < 3 then vorigesLied() else liedSetzen(auswahl) end
+      pausiert = false
+      weiter = true
+      break
+    elseif befehl == "lied" and liedWaehlen(wert) then
+      ansicht = "player"
       pausiert = false
       weiter = true
       break
@@ -1010,31 +1246,35 @@ end
 
 -- ---------- Hauptschleife ----------
 local warAn = redstone.getInput(REDSTONE)
+liederLaden()
 
 while true do
   beginn, startzeit, pausiert = 0, nil, false
   laengeBerechnen()
   tanzSenden(false)
+  fernSenden(false)
   if ansicht == "zuordnen" then zuordnen() end
   zeichnen(false)
   term.clear()
   term.setCursorPos(1, 1)
   print("=== Musik-Player ===")
-  print("Lied: " .. LIEDER[auswahl].titel)
-  print("Teile: " .. #dateien() .. " von " .. (LIEDER[auswahl].teile or 1))
+  print("PIN fuer die Fernbedienung: " .. pin)
+  print("Lied: " .. LIEDER[auswahl].titel .. "  (" .. auswahl .. " von " .. #LIEDER .. ")")
+  print("Teile: " .. #dateien() .. " von " .. LIEDER[auswahl].teile)
   for _, datei in ipairs(dateien()) do
     print("  " .. datei .. (fs.exists(datei) and "" or "  (Speicher " .. fern[datei].id .. ")"))
   end
-  print(#speakerListe() .. " von " .. #alleSpeaker() .. " Boxen spielen:")
-  for _, s in ipairs(speakerListe()) do print("  " .. peripheral.getName(s)) end
-  print("")
+  print(#speakerListe() .. " von " .. #alleSpeaker() .. " Boxen an")
   print("P = Start/Pause   S = Stopp")
   print("N = Naechstes     B = Voriges")
   print("Pfeil links/rechts = Spulen")
+  print("L = Lieder  Z = Zufall  W = Wiederholen")
   print("X = Boxen         V = Visualizer")
   print("+ = Lauter      - = Leiser  (" .. math.floor(STUFEN[stufe] * 100 + 0.5) .. "%)")
 
+  local warte = os.startTimer(2)  -- damit die Fernbedienung den Stand bekommt
   local event, a, x, y = os.pullEvent()
+  os.cancelTimer(warte)
   local befehl, wert = eingabe(event, a, x, y)
   boxenBefehl(befehl, wert, true)
   if befehl == "zuordnen" then ansicht = "zuordnen" end
@@ -1042,8 +1282,11 @@ while true do
   if befehl == "+" then lauter(1)
   elseif befehl == "-" then lauter(-1)
   elseif befehl == "s" then stoppen()
-  elseif befehl == "n" then liedWechseln(1)
-  elseif befehl == "b" then liedWechseln(-1)
+  elseif befehl == "n" then naechstesLied(false)
+  elseif befehl == "b" then vorigesLied()
+  elseif befehl == "lied" and liedWaehlen(wert) then
+    ansicht = "player"
+    start = true
   elseif event == "rednet_message" and y == PROTOKOLL then speicherMerken(a, x)
   elseif event == "redstone" then
     local an = redstone.getInput(REDSTONE)
@@ -1054,12 +1297,13 @@ while true do
   if start and vollstaendig() and #speakerListe() > 0 then
     print("Spielt...")
     repeat
-      weiter = false
+      weiter, zuEnde = false, false
       startzeit, stuecke, hoehen, spitze = nil, {}, {}, 0.01
       if beginn == 0 then verlauf = {} end
       vorrat, allesGeladen, bereit, fehler = {}, false, {}, nil
       if pausiert then parallel.waitForAny(anzeigen, bedienen)
       else parallel.waitForAny(abspielen, laden, anzeigen, bedienen) end
+      if zuEnde and not weiter then weiter = naechstesLied(true) end
     until not weiter or not vollstaendig()
     stuecke = {}
     warAn = redstone.getInput(REDSTONE)

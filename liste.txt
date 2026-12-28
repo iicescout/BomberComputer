@@ -1,6 +1,7 @@
 tanzboden
 musik_haupt
 musik_speicher
+musik_fernbedienung
 fissionreactor_mekansim
 schild_monitor
 schilder_zentrale
