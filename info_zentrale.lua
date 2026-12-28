@@ -9,6 +9,8 @@ local REAKTOR_PROTOKOLL = "reaktornetz"
 local TIMEOUT = 3
 local REAKTOR_TIMEOUT = 6
 local PROJEKT = "iicescout/BomberComputer"
+-- Diese Scripts erscheinen nicht unter "Seiten", updaten geht trotzdem
+local AUSGEBLENDET = { schild_monitor = true, player_detector = true }
 
 peripheral.find("modem", rednet.open)
 if not rednet.isOpen() then error("Kein Modem gefunden!", 0) end
@@ -157,7 +159,9 @@ local summen = {}    -- Script -> Pruefsumme der neuesten Version
 local stand = nil    -- Nummer der neuesten Version
 local function listeLesen(text)
   local neu = {}
-  for name in text:gmatch("[%w_%-]+") do neu[#neu + 1] = name end
+  for name in text:gmatch("[%w_%-]+") do
+    if not AUSGEBLENDET[name] then neu[#neu + 1] = name end
+  end
   if #neu > 0 then scripts = neu end
 end
 listeLesen(dateiLesen(LISTE_DATEI) or "")
@@ -190,6 +194,10 @@ local function projektPruefen()
         for _, name in ipairs(scripts) do
           local inhalt = holen(roh .. nummer .. "/" .. name .. ".lua")
           if inhalt then neu[name] = pruefsumme(inhalt) else alles = false end
+        end
+        for name in pairs(AUSGEBLENDET) do
+          local inhalt = holen(roh .. nummer .. "/" .. name .. ".lua")
+          if inhalt then neu[name] = pruefsumme(inhalt) end
         end
         summen = neu
         if alles then stand = nummer end  -- sonst beim naechsten Mal noch einmal
