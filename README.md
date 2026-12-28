@@ -30,6 +30,16 @@ Zum Wechseln: `delete updater_wahl` und `reboot`.
 Eigene Einstellungen bleiben auf dem Computer und werden von Updates nicht überschrieben:
 `farmen_config` (Farmen und Relays) und `detector_spieler` (Spielernamen).
 
+## Ausfallsicherheit
+
+Stürzt ein Script ab, startet der Updater es nach 3 Sekunden neu. Stürzt eine neue Version gleich nach
+dem Update ab, kehrt er zur vorherigen zurück.
+
+## Passwort für Funkbefehle (freiwillig)
+
+Beim Start des Updaters `P` drücken und auf allen Computern dasselbe Passwort eingeben.
+Danach nehmen sie Befehle wie Neustart oder Schildänderung nur noch voneinander an.
+
 ## Übersicht in der Infozentrale
 
 Jeder Computer mit Updater und Modem meldet sich von selbst bei der `info_zentrale`.

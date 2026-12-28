@@ -42,9 +42,19 @@ end
 
 local online = {}
 
+-- Schutz durch das gemeinsame Passwort. "bomber" kommt vom Updater, ohne Passwort gilt alles als echt
+local function signiert(n) return bomber and bomber.unterschreiben(n) or n end
+local function echt(n) return not bomber or (bomber.pruefen(n)) end
+
+local letzteAntwort = os.clock()
 local function pruefen()
   local ok, liste = pcall(detector.getOnlinePlayers)
-  if not ok or type(liste) ~= "table" then return end
+  if not ok or type(liste) ~= "table" then
+    -- Ohne Antwort gilt nach 3 Sekunden niemand als online, damit die Farmen ausgehen
+    if os.clock() - letzteAntwort > 3 then online = {} end
+    return
+  end
+  letzteAntwort = os.clock()
   local gefunden = {}
   for _, name in pairs(liste) do
     for _, gesucht in ipairs(SPIELER) do
@@ -56,7 +66,7 @@ end
 
 local function senden()
   redstone.setOutput(SEITE, aktiv and #online > 0)
-  rednet.broadcast({ typ = "status", aktiv = aktiv, online = online }, PROTOKOLL)
+  rednet.broadcast(signiert({ typ = "status", aktiv = aktiv, online = online }), PROTOKOLL)
 end
 
 -- ---------- Design, in allen BomberComputer-Scripts gleich ----------
@@ -108,7 +118,7 @@ while true do
     timer = os.startTimer(1)
     runde()
   elseif event == "rednet_message" and protokoll == PROTOKOLL
-     and type(nachricht) == "table" and nachricht.typ == "schalten" then
+     and type(nachricht) == "table" and nachricht.typ == "schalten" and echt(nachricht) then
     aktiv = nachricht.aktiv == true
     local f = fs.open(DATEI, "w")
     f.write(aktiv and "an" or "aus")

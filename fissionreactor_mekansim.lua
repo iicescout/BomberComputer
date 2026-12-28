@@ -212,6 +212,10 @@ local function zeichnen()
   win.setVisible(true)
 end
 
+-- Schutz durch das gemeinsame Passwort. "bomber" kommt vom Updater, ohne Passwort gilt alles als echt
+local function signiert(n) return bomber and bomber.unterschreiben(n) or n end
+local function echt(n) return not bomber or (bomber.pruefen(n)) end
+
 -- ---------- Ablauf ----------
 local function waechter()
   while true do
@@ -222,13 +226,13 @@ end
 
 local function lesen()
   while true do
-    local p = reaktorFinden()
-    if p then
+    local gefunden, p = pcall(reaktorFinden)
+    if gefunden and p then
       local w = auslesen(p)
       w.notaus = notaus
       daten, letzte = w, os.clock()
       if rednet.isOpen() then
-        rednet.broadcast({ typ = "reaktor", werte = daten }, PROTOKOLL)
+        rednet.broadcast(signiert({ typ = "reaktor", werte = daten }), PROTOKOLL)
       end
     end
     pcall(zeichnen)  -- ein Anzeigefehler darf den Waechter nicht stoppen
@@ -239,7 +243,7 @@ end
 local function empfangen()
   while true do
     local _, n = rednet.receive(PROTOKOLL)
-    if type(n) == "table" and n.typ == "reaktor" and type(n.werte) == "table" then
+    if type(n) == "table" and n.typ == "reaktor" and type(n.werte) == "table" and echt(n) then
       daten, letzte = n.werte, os.clock()
     end
   end

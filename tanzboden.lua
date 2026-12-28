@@ -44,7 +44,7 @@ end
 -- true, wenn gerade ein Bassschlag kommt (hoechstens etwa 3 pro Sekunde)
 local function taktPruefen()
   if not spielt() then
-    lauf = lauf + 0.05
+    lauf = lauf + 0.12
     return false
   end
   local h = musik.hoehen
@@ -209,6 +209,9 @@ local function menue()
 end
 
 -- ---------- Ablauf ----------
+-- Schutz durch das gemeinsame Passwort. "bomber" kommt vom Updater, ohne Passwort gilt alles als echt
+local function echt(n) return not bomber or (bomber.pruefen(n)) end
+
 local function waehlen(nr)
   if nr ~= 0 and not MUSTER[nr] then return end
   wahl = nr
@@ -229,10 +232,10 @@ local function empfangen()
     local _, n = rednet.receive(PROTOKOLL)
     if type(n) == "table" and type(n.hoehen) == "table" then
       musik = { laeuft = n.laeuft == true, hoehen = n.hoehen, letzte = os.clock() }
-    elseif type(n) == "table" and n.typ == "muster" and type(n.nr) == "number" then
+    elseif type(n) == "table" and n.typ == "muster" and type(n.nr) == "number" and echt(n) then
       waehlen(n.nr)
       melden()
-    elseif type(n) == "table" and n.typ == "neustart" and os.clock() > 10 then
+    elseif type(n) == "table" and n.typ == "neustart" and os.clock() > 10 and echt(n) then
       -- Kurz nach dem eigenen Start nicht noch einmal, z.B. nach einem Server-Neustart
       os.reboot()
     end
@@ -242,7 +245,7 @@ end
 local function tanzen()
   while true do
     zeichnen()
-    sleep(0.1)
+    sleep(spielt() and 0.1 or 0.5)  -- ohne Musik reichen 2 Bilder pro Sekunde
   end
 end
 

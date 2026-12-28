@@ -122,6 +122,9 @@ local function zeichnen()
   end
 end
 
+-- Schutz durch das gemeinsame Passwort. "bomber" kommt vom Updater, ohne Passwort gilt alles als echt
+local function echt(n) return not bomber or (bomber.pruefen(n)) end
+
 local function melden()
   if rednet.isOpen() then
     rednet.broadcast({ typ = "schild", text = schild.text, farbe = schild.farbe }, PROTOKOLL)
@@ -131,23 +134,23 @@ end
 zeichnen()
 melden()
 local timer = os.startTimer(3)
-local farbTimer = os.startTimer(0.1)
+local farbTimer = schild.farbe == "rgb" and os.startTimer(0.1) or nil  -- nur der Regenbogen braucht ihn
 
 while true do
   local event, a, nachricht, protokoll = os.pullEvent()
   if event == "timer" and a == timer then
     melden()
     timer = os.startTimer(3)
-  elseif event == "timer" and a == farbTimer then
+  elseif event == "timer" and farbTimer and a == farbTimer then
     local mon = schild.farbe == "rgb" and peripheral.find("monitor")
     if mon then regenbogen(mon) end
-    farbTimer = os.startTimer(0.1)
+    farbTimer = schild.farbe == "rgb" and os.startTimer(0.1) or nil
   elseif event == "peripheral" then
     peripheral.find("modem", rednet.open)
     zeichnen()
   elseif event == "rednet_message" and protokoll == PROTOKOLL
      and type(nachricht) == "table" and nachricht.typ == "aendern"
-     and type(nachricht.text) == "string" and nachricht.text:find("%S") then
+     and type(nachricht.text) == "string" and nachricht.text:find("%S") and echt(nachricht) then
     schild = { text = nachricht.text, farbe = nachricht.farbe or schild.farbe,
                vorlage = VORLAGE }
     local f = fs.open(DATEI, "w")
@@ -155,5 +158,6 @@ while true do
     f.close()
     zeichnen()
     melden()
+    if schild.farbe == "rgb" and not farbTimer then farbTimer = os.startTimer(0.1) end
   end
 end

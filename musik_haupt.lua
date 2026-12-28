@@ -199,6 +199,10 @@ local function anAlle(speaker, ton)
 end
 
 -- ---------- Dateien, hier und auf den Speicher-Computern ----------
+-- Schutz durch das gemeinsame Passwort. "bomber" kommt vom Updater, ohne Passwort gilt alles als echt
+local function signiert(n) return bomber and bomber.unterschreiben(n) or n end
+local function echt(n) return not bomber or (bomber.pruefen(n)) end
+
 local fern = {}      -- Dateiname -> { id, groesse }
 local fehler = nil   -- Meldung fuer den Monitor
 
@@ -291,11 +295,20 @@ end
 
 local function speicherMerken(id, n)
   if type(n) ~= "table" or n.typ ~= "dateien" or type(n.dateien) ~= "table" then return end
+  lagerMerken(id, n)
+  -- Die Meldungen kommen alle 3 Sekunden, neu sortiert wird nur bei Aenderungen
+  local gleich = true
+  for name, eintrag in pairs(fern) do
+    if eintrag.id == id and n.dateien[name] ~= eintrag.groesse then gleich = false end
+  end
+  for name in pairs(n.dateien) do
+    if not fern[name] then gleich = false end
+  end
+  if gleich then return end
   for name, eintrag in pairs(fern) do
     if eintrag.id == id then fern[name] = nil end
   end
   for name, groesse in pairs(n.dateien) do fern[name] = { id = id, groesse = groesse } end
-  lagerMerken(id, n)
   liederLaden()
 end
 
@@ -1041,8 +1054,9 @@ if fs.exists(PIN_DATEI) then
   local f = fs.open(PIN_DATEI, "r")
   pin = f.readAll()
   f.close()
-else
-  pin = tostring(math.random(1000, 9999))
+end
+if not pin or #pin < 6 then  -- frueher waren es nur 4 Ziffern
+  pin = tostring(math.random(100000, 999999))
   local f = fs.open(PIN_DATEI, "w")
   f.write(pin)
   f.close()
@@ -1051,10 +1065,22 @@ local FERN_BEFEHLE = { start = true, s = true, n = true, b = true, vor = true, r
                        ["+"] = true, ["-"] = true, zufall = true, wdh = true, lied = true,
                        neustart = true }
 
+-- Nach 5 falschen PINs ist eine Minute lang Pause, ausser fuer bekannte Fernbedienungen
+local vertraut, falsche, sperreBis = {}, 0, 0
 local function fernBefehl(id, n)
-  if type(n) ~= "table" or not n.befehl then return nil end
-  local ok = n.pin == pin
-  rednet.send(id, { typ = "antwort", ok = ok }, FERN)
+  if type(n) ~= "table" or not n.befehl or not echt(n) then return nil end
+  local jetzt = os.clock()
+  local gesperrt = jetzt < sperreBis and not vertraut[id]
+  local ok = not gesperrt and n.pin == pin
+  if ok then
+    vertraut[id] = true
+    falsche = 0
+  elseif not gesperrt then
+    vertraut[id] = nil
+    falsche = falsche + 1
+    if falsche >= 5 then falsche, sperreBis = 0, jetzt + 60 end
+  end
+  rednet.send(id, { typ = "antwort", ok = ok, gesperrt = gesperrt }, FERN)
   if ok and FERN_BEFEHLE[n.befehl] then return n.befehl, n.wert end
 end
 
@@ -1202,12 +1228,12 @@ local function boxenBefehl(befehl, wert, still)
   elseif befehl == "bodenwahl" then
     if bodenDa() and wert >= 0 and wert <= #boden.muster then
       boden.wahl = wert  -- sofort anzeigen, der Boden bestaetigt es gleich
-      rednet.broadcast({ typ = "muster", nr = wert }, "tanznetz")
+      rednet.broadcast(signiert({ typ = "muster", nr = wert }), "tanznetz")
     end
   elseif befehl == "neustart" then
     standSpeichern()
     stoppen()
-    rednet.broadcast({ typ = "neustart" }, PROTOKOLL)  -- die Speicher starten mit neu
+    rednet.broadcast(signiert({ typ = "neustart" }), PROTOKOLL)  -- die Speicher starten mit neu
     os.reboot()
   elseif befehl == "visu" then ansicht = "visu"
   elseif befehl == "lieder" then
@@ -1503,14 +1529,24 @@ local function tanzSenden(laeuft)
 end
 
 local function anzeigen()
-  local runde = 0
+  local fernZeit, standZeit = -100, -100
   while true do
     zeichnen(true)
     tanzSenden(startzeit ~= nil)
-    if runde % 10 == 0 then fernSenden(true) end
-    if runde % 50 == 0 then standSpeichern() end
-    runde = runde + 1
-    sleep(0.1)
+    if os.clock() - fernZeit >= 1 then
+      fernSenden(true)
+      fernZeit = os.clock()
+    end
+    if os.clock() - standZeit >= 5 then
+      standSpeichern()
+      standZeit = os.clock()
+    end
+    -- In der Pause bewegt sich nichts, da reicht ein Bild pro Sekunde und eins nach jedem Tipp
+    local timer = os.startTimer(pausiert and 1 or 0.1)
+    repeat
+      local event, a = os.pullEvent()
+    until event == "timer" and a == timer or event == "musik_zeichnen"
+    os.cancelTimer(timer)
   end
 end
 
@@ -1521,6 +1557,7 @@ local function bedienen()
     local event, a, x, y = os.pullEvent()
     if event == "rednet_message" and y == PROTOKOLL then speicherMerken(a, x) end
     local befehl, wert = eingabe(event, a, x, y)
+    if befehl and pausiert then os.queueEvent("musik_zeichnen") end
     local pos = position()
     if boxenBefehl(befehl, wert, false) and not pausiert then
       beginn = pos  -- mit den neuen Boxen an derselben Stelle weiter
@@ -1613,7 +1650,7 @@ end
 local warAn = redstone.getInput(REDSTONE)
 liederLaden()
 -- Der Tanzboden startet mit neu, egal wodurch dieser Computer neu gestartet wurde
-if rednet.isOpen() then rednet.broadcast({ typ = "neustart" }, "tanznetz") end
+if rednet.isOpen() then rednet.broadcast(signiert({ typ = "neustart" }), "tanznetz") end
 
 while true do
   beginn, startzeit, pausiert = 0, nil, false

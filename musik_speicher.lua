@@ -50,6 +50,9 @@ local function melden()
     PROTOKOLL)
 end
 
+-- Schutz durch das gemeinsame Passwort. "bomber" kommt vom Updater, ohne Passwort gilt alles als echt
+local function echt(n) return not bomber or (bomber.pruefen(n)) end
+
 local function schicken(id, n)
   if type(n.datei) ~= "string" or type(n.von) ~= "number" or n.datei:find("/")
      or not n.datei:find("%.dfpwm$") or not fs.exists(n.datei) then return end
@@ -73,20 +76,17 @@ local function arbeiten()
     elseif event == "rednet_message" and protokoll == PROTOKOLL and type(n) == "table" then
       if n.typ == "lesen" then schicken(a, n)
       -- Kurz nach dem eigenen Start nicht noch einmal neu starten
-      elseif n.typ == "neustart" and os.clock() > 10 then os.reboot() end
+      elseif n.typ == "neustart" and os.clock() > 10 and echt(n) then os.reboot() end
     end
   end
 end
 
 local ok, fehler = pcall(arbeiten)
 if not ok and fehler ~= "Terminated" then  -- Strg+T beendet wie gewohnt
-  print("FEHLER: " .. tostring(fehler))
-  print("Neustart in 10 Sekunden...")
   pcall(function()
     local f = fs.open(FEHLER_DATEI, "w")
     f.write(tostring(fehler):sub(1, 200))
     f.close()
   end)
-  sleep(10)
-  os.reboot()
+  error(fehler, 0)  -- der Updater startet das Script gleich wieder
 end

@@ -45,12 +45,16 @@ local status, spieler, letzte = nil, nil, -100
 local rollen = 0     -- wie weit die Liste gescrollt ist
 local knoepfe = {}
 local falsch = false
+local gesperrtBis = -100  -- nach zu vielen falschen PINs
 local sicher = -100  -- wann REBOOT zum ersten Mal gedrueckt wurde
 
 local function zeit(s) return string.format("%d:%02d", math.floor(s / 60), math.floor(s) % 60) end
 
+-- Schutz durch das gemeinsame Passwort. "bomber" kommt vom Updater, ohne Passwort gilt alles als echt
+local function signiert(n) return bomber and bomber.unterschreiben(n) or n end
+
 local function senden(befehl, wert)
-  if spieler then rednet.send(spieler, { befehl = befehl, wert = wert, pin = pin }, FERN) end
+  if spieler then rednet.send(spieler, signiert({ befehl = befehl, wert = wert, pin = pin }), FERN) end
 end
 
 local function zeichnen()
@@ -81,7 +85,8 @@ local function zeichnen()
     return
   end
   text(2, 1, s.pausiert and "PAUSE" or s.spielt and "JETZT LAEUFT" or "GESTOPPT", colors.white, colors.blue)
-  text(2, 3, s.titel:sub(1, b - 2), colors.yellow)
+  if os.clock() < gesperrtBis then text(2, 3, "Gesperrt, 1 Minute warten", colors.red)
+  else text(2, 3, s.titel:sub(1, b - 2), colors.yellow) end
 
   local pos = math.min(s.dauer, s.pos + (s.spielt and not s.pausiert and os.clock() - letzte or 0))
   local voll = s.dauer > 0 and math.floor((b - 2) * pos / s.dauer + 0.5) or 0
@@ -135,7 +140,9 @@ while true do
   if event == "rednet_message" and y == FERN and type(x) == "table" then
     if x.typ == "status" and type(x.lieder) == "table" then
       status, spieler, letzte = x, a, os.clock()
-    elseif x.typ == "antwort" and a == spieler and not x.ok then falsch = true end
+    elseif x.typ == "antwort" and a == spieler and not x.ok then
+      if x.gesperrt then gesperrtBis = os.clock() + 10 else falsch = true end
+    end
   elseif event == "mouse_click" then
     for _, k in ipairs(knoepfe) do
       if y == k.y and x >= k.x and x < k.x + k.b then

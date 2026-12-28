@@ -11,6 +11,12 @@ if not rednet.isOpen() then error("Kein Modem gefunden!", 0) end
 
 local schilder = {}  -- Computer-ID -> { text, farbe, zeit }
 local tippt = false
+local seite = 1
+local PRO_SEITE = 9
+
+-- Schutz durch das gemeinsame Passwort. "bomber" kommt vom Updater, ohne Passwort gilt alles als echt
+local function signiert(n) return bomber and bomber.unterschreiben(n) or n end
+
 
 local function liste()
   local ids = {}
@@ -53,12 +59,15 @@ local function zeichnen()
   kopf("SCHILDER-ZENTRALE")
   local ids = liste()
   if #ids == 0 then print("Suche Schilder...") end
-  for i, id in ipairs(ids) do
-    if i > 9 then break end
-    print(i .. ") " .. schilder[id].text .. "  (ID " .. id .. ")")
+  local seiten = math.max(1, math.ceil(#ids / PRO_SEITE))
+  seite = math.min(seite, seiten)
+  for i = 1, PRO_SEITE do
+    local id = ids[(seite - 1) * PRO_SEITE + i]
+    if id then print(i .. ") " .. schilder[id].text .. "  (ID " .. id .. ")") end
   end
   print("")
   print("Zahl druecken = Schild aendern")
+  if seiten > 1 then print("W = weiter   Seite " .. seite .. " von " .. seiten) end
 end
 
 local function empfangen()
@@ -97,7 +106,11 @@ local function bedienen()
   while true do
     zeichnen()
     local _, zeichen = os.pullEvent("char")
-    local id = liste()[tonumber(zeichen)]
+    if zeichen:lower() == "w" then
+      seite = seite % math.max(1, math.ceil(#liste() / PRO_SEITE)) + 1
+    end
+    local nr = tonumber(zeichen)
+    local id = nr and nr > 0 and liste()[(seite - 1) * PRO_SEITE + nr]
     if id then
       tippt = true
       kopf("SCHILD AENDERN")
@@ -110,7 +123,7 @@ local function bedienen()
       print("hellblau, tuerkis, blau, lila, rot,")
       print("rgb = Regenbogen, #ff8800 = eigene Farbe")
       local farbe = farbeFragen()
-      rednet.send(id, { typ = "aendern", text = text, farbe = farbe }, PROTOKOLL)
+      rednet.send(id, signiert({ typ = "aendern", text = text, farbe = farbe }), PROTOKOLL)
       print("Warte auf das Schild...")
       print(bestaetigt(id, text, farbe) and "Uebernommen!"
         or "Keine Antwort! Laeuft am Schild die neue Version?")

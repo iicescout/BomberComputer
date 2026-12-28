@@ -43,6 +43,10 @@ local status, geraetOk = {}, {}
 local detector = { aktiv = false, online = {}, letzte = nil }
 local meldung, meldungBis = "", 0
 
+-- Schutz durch das gemeinsame Passwort. "bomber" kommt vom Updater, ohne Passwort gilt alles als echt
+local function signiert(n) return bomber and bomber.unterschreiben(n) or n end
+local function echt(n) return not bomber or (bomber.pruefen(n)) end
+
 -- ---------- Farmen ----------
 local function laden()
   if not fs.exists(DATEI) then return end
@@ -129,7 +133,7 @@ end
 
 local function detectorSchalten()
   if not verbunden() then return melden("Detector fehlt") end
-  rednet.broadcast({ typ = "schalten", aktiv = not detector.aktiv }, PROTOKOLL)
+  rednet.broadcast(signiert({ typ = "schalten", aktiv = not detector.aktiv }), PROTOKOLL)
 end
 
 -- ---------- Oberflaeche ----------
@@ -355,7 +359,7 @@ while true do
   elseif event == "rednet_message" then
     -- a = Absender, x = Nachricht, y = Protokoll
     if y == PROTOKOLL and type(x) == "table" and x.typ == "status"
-       and type(x.online) == "table" and (not DETECTOR_ID or a == DETECTOR_ID) then
+       and type(x.online) == "table" and (not DETECTOR_ID or a == DETECTOR_ID) and echt(x) then
       detector = { aktiv = x.aktiv == true, online = x.online, letzte = os.clock(), id = a }
       sperrePruefen()
       zeichnen()

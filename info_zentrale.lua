@@ -89,6 +89,10 @@ local function reaktorOk()
     and type(w.temp) == "number" and w.temp < 1200
 end
 
+-- Schutz durch das gemeinsame Passwort. "bomber" kommt vom Updater, ohne Passwort gilt alles als echt
+local function signiert(n) return bomber and bomber.unterschreiben(n) or n end
+local function echt(n) return not bomber or (bomber.pruefen(n)) end
+
 -- ---------- Computer und Scripts aus dem GitHub-Projekt ----------
 local FUNK = "bombernetz"
 local NUR_VON_HAND = { fissionreactor_mekansim = true }  -- sonst fehlt kurz die Notabschaltung
@@ -134,7 +138,7 @@ local function computerMerken(n)
   if type(n.id) ~= "number" or type(n.script) ~= "string" or not n.script:find("^[%w_%-]+$") then return end
   local name = type(n.name) == "string" and n.name:gsub("%c", " ") or nil
   local alt = computer[n.id]
-  computer[n.id] = { script = n.script, name = name, summe = n.summe, letzte = os.clock() }
+  computer[n.id] = { script = n.script, name = name, summe = n.summe, letzte = os.clock(), fremd = n.fremd }
   if not alt or alt.script ~= n.script or alt.name ~= name then computerSichern() end
 end
 
@@ -230,7 +234,7 @@ end
 
 local function neustarten(ziele)
   if not next(ziele) then return end
-  rednet.broadcast({ typ = "neustart", id = os.getComputerID(), nr = os.epoch("utc"), ziele = ziele }, FUNK)
+  rednet.broadcast(signiert({ typ = "neustart", id = os.getComputerID(), nr = os.epoch("utc"), ziele = ziele }), FUNK)
   if ziele[os.getComputerID()] then
     sleep(0.5)
     os.reboot()
@@ -344,7 +348,9 @@ local function scriptsSeite(win, b, h)
     local einzeln = #liste == 1 and script ~= "musik_speicher"  -- dort immer mit Anzahl
     local inhalt = #liste == 0 and "Fehlt" or einzeln and (an == 1 and "An" or "Aus")
       or an .. " von " .. #liste .. " an"
-    if alt > 0 then inhalt = inhalt .. " - Update!" end
+    local fremd = false
+    for _, e in ipairs(liste) do fremd = fremd or laeuft(e.c) and e.c.fremd end
+    if alt > 0 then inhalt = inhalt .. " - Update!" elseif fremd then inhalt = inhalt .. " - Passwort!" end
     return schoenerName(script), inhalt, zustand, function()
       ansicht, gewaehlt, seite = "computer", script, 1
     end
@@ -388,7 +394,7 @@ local function computerSeite(win, b, h)
   kacheln(win, b, h, #liste, function(i)
     local e = liste[i]
     local an = laeuft(e.c)
-    local inhalt = not an and "Aus" or veraltet(e.c) and "An - Update!" or "An"
+    local inhalt = not an and "Aus" or veraltet(e.c) and "An - Update!" or e.c.fremd and "An - Passwort!" or "An"
     if fragt(e.id) then
       inhalt = not an and "Entfernen?" or NUR_VON_HAND[e.c.script] and "Nur von Hand" or "Neu starten?"
     end
@@ -522,13 +528,18 @@ local function empfangen()
     local id, n, protokoll = rednet.receive()
     if type(n) ~= "table" then n = {} end
     if protokoll == REAKTOR_PROTOKOLL then
-      if n.typ == "reaktor" and type(n.werte) == "table" then
+      if n.typ == "reaktor" and type(n.werte) == "table" and echt(n) then
         reaktor = { wert = n.werte, letzte = os.clock() }
       end
     elseif protokoll == "musikfern" then
       if n.typ == "status" and type(n.speicher) == "table" then speicherVomMusikComputer(n.speicher) end
     elseif protokoll == FUNK then
-      if n.typ == "status" then computerMerken(n) end
+      if n.typ == "status" then
+        local ok, grund = true, nil
+        if bomber then ok, grund = bomber.pruefen(n) end
+        n.fremd = not ok  -- hat kein oder ein anderes Passwort
+        if grund ~= "doppelt" then computerMerken(n) end
+      end
     elseif protokoll ~= PROTOKOLL then
       -- andere Funknetze ignorieren
     elseif n.typ == "farmen" and type(n.an) == "table"
