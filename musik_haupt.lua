@@ -1064,7 +1064,11 @@ local function fernSenden(spielt)
   for i, lied in ipairs(LIEDER) do
     lieder[i] = { schluessel = lied.schluessel, titel = lied.titel, ok = vollstaendig(lied) }
   end
-  rednet.broadcast({ typ = "status", titel = LIEDER[auswahl].titel, spielt = spielt,
+  local speicher = {}  -- fuer die Infozentrale
+  for i, eintrag in ipairs((lagerListe())) do
+    speicher[i] = { id = eintrag.id, name = eintrag.l.name, an = lagerDa(eintrag.l) }
+  end
+  rednet.broadcast({ typ = "status", titel = LIEDER[auswahl].titel, spielt = spielt, speicher = speicher,
     pausiert = pausiert, pos = spielt and position() or 0, dauer = dauer, laut = STUFEN[stufe],
     zufall = modus.zufall, wdh = modus.wdh, auswahl = auswahl, lieder = lieder }, FERN)
 end

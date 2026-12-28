@@ -136,6 +136,20 @@ local function computerMerken(n)
   if not alt or alt.script ~= n.script or alt.name ~= name then computerSichern() end
 end
 
+-- Der Musik-Computer kennt seine Speicher am Kabel, auch wenn sie sich hier nicht selbst melden
+local function speicherVomMusikComputer(liste)
+  for _, s in ipairs(liste) do
+    local c = type(s) == "table" and type(s.id) == "number" and computer[s.id]
+    if c == nil or c and (c.vonMusik or not c.letzte or os.clock() - c.letzte >= 16) then
+      if s.an or c == nil then
+        computerMerken({ id = s.id, script = "musik_speicher", name = s.name })
+        computer[s.id].vonMusik = true
+        if not s.an then computer[s.id].letzte = nil end
+      end
+    end
+  end
+end
+
 local function laeuft(c) return c.letzte ~= nil and os.clock() - c.letzte < 16 end
 
 local scripts = {}   -- Namen aus liste.txt
@@ -186,7 +200,7 @@ local function projektPruefen()
 end
 
 local function veraltet(c)
-  return laeuft(c) and summen[c.script] ~= nil and c.summe ~= summen[c.script]
+  return laeuft(c) and c.summe ~= nil and summen[c.script] ~= nil and c.summe ~= summen[c.script]
 end
 
 -- Alle Computer mit diesem Script, nach Namen sortiert
@@ -319,7 +333,8 @@ local function scriptsSeite(win, b, h)
     local script = scripts[i]
     local liste, an, alt = computerMit(script)
     local zustand = #liste == 0 and "fehlt" or an < #liste and "aus" or "an"
-    local inhalt = #liste == 0 and "Fehlt" or #liste == 1 and (an == 1 and "An" or "Aus")
+    local einzeln = #liste == 1 and script ~= "musik_speicher"  -- dort immer mit Anzahl
+    local inhalt = #liste == 0 and "Fehlt" or einzeln and (an == 1 and "An" or "Aus")
       or an .. " von " .. #liste .. " an"
     if alt > 0 then inhalt = inhalt .. " - Update!" end
     return schoenerName(script), inhalt, zustand, function()
@@ -502,6 +517,8 @@ local function empfangen()
       if n.typ == "reaktor" and type(n.werte) == "table" then
         reaktor = { wert = n.werte, letzte = os.clock() }
       end
+    elseif protokoll == "musikfern" then
+      if n.typ == "status" and type(n.speicher) == "table" then speicherVomMusikComputer(n.speicher) end
     elseif protokoll == FUNK then
       if n.typ == "status" then computerMerken(n) end
     elseif protokoll ~= PROTOKOLL then
