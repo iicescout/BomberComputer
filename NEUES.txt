@@ -1,3 +1,7 @@
+28.12.2026 10:00 Uhr  Checklist auf der Hauptseite
+- Reaktor, Lager, Energie, Detector und Musik auf einen Blick
+- Aktive Farmen stehen jetzt getrennt darueber
+
 28.12.2026 09:55 Uhr  Passwort einfacher pruefen
 - Die Eingabe wird wiederholt und Tippfehler fallen auf
 - Jeder Computer zeigt beim Start eine Kennung zum Vergleichen

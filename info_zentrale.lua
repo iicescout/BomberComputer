@@ -75,9 +75,10 @@ local function text(win, x, y, inhalt, farbe)
 end
 
 -- Ueberschrift mit feiner Linie darunter
-local function ueberschrift(win, x, breite, inhalt)
-  text(win, x, 3, inhalt, colors.yellow)
-  text(win, x, 4, ("\140"):rep(breite), colors.gray)
+local function ueberschrift(win, x, breite, inhalt, y)
+  y = y or 3
+  text(win, x, y, inhalt, colors.yellow)
+  text(win, x, y + 1, ("\140"):rep(breite), colors.gray)
 end
 
 -- In Ordnung = Verbindung da, keine Notabschaltung und keine Gefahr.
@@ -89,20 +90,17 @@ local function reaktorOk(r)
     and type(w.temp) == "number" and w.temp < 1200
 end
 
--- Text und Farbe fuer die Startseite, bei mehreren Reaktoren mit Namen
+-- Zeile fuer die Checklist: Name, Ergebnis, Farbe. Bei mehreren Reaktoren mit Namen
 local function reaktorZeile()
   local anzahl, schlecht = 0, {}
   for _, r in pairs(reaktoren) do
     anzahl = anzahl + 1
     if not reaktorOk(r) then schlecht[#schlecht + 1] = r.name end
   end
-  if anzahl <= 1 then
-    if anzahl == 1 and #schlecht == 0 then return "Fission Reactor I.O", colors.lime end
-    return "Fission Reactor n.i.o", colors.red
-  end
-  if #schlecht == 0 then return anzahl .. " Reactors I.O", colors.lime end
-  table.sort(schlecht)
-  return (#schlecht == 1 and schlecht[1] or #schlecht .. " Reactors") .. " n.i.o", colors.red
+  local name = anzahl > 1 and anzahl .. " Reactors" or "Fission Reactor"
+  if anzahl > 0 and #schlecht == 0 then return name, "I.O", colors.lime end
+  if anzahl > 1 then name = #schlecht == 1 and schlecht[1] or #schlecht .. " Reactors" end
+  return name, "n.i.o", colors.red
 end
 
 -- Schutz durch das gemeinsame Passwort. "bomber" kommt vom Updater, ohne Passwort gilt alles als echt
@@ -540,42 +538,69 @@ local function farmenSeite(win, b, h)
   knopf(win, b - 10, 1, 11, "Computer", colors.gray, function() ansicht, seite = "computer", 1 end)
 end
 
+-- Was in Ordnung sein muss. Es erscheint nur, was es in dieser Basis auch gibt
+local function checkliste()
+  local liste = {}
+  local function dazu(name, ergebnis, farbe) liste[#liste + 1] = { name, ergebnis, farbe } end
+  local function pruefen(name, ok) dazu(name, ok and "I.O" or "n.i.o", ok and colors.lime or colors.red) end
+
+  dazu(reaktorZeile())
+  if lager then
+    local knapp = #lager.knapp
+    if lager.problem or os.clock() - lager.letzte > 20 then pruefen("Lager", false)
+    elseif knapp == 0 then pruefen("Lager", true)
+    elseif knapp == 1 then dazu(tostring(lager.knapp[1]), "knapp", colors.orange)
+    else dazu("Lager", knapp .. " knapp", colors.orange) end
+  end
+  if speicher or #computerMit("energy_verbinder_info") > 0 then pruefen("Energiespeicher", speicher ~= nil) end
+  if farmen.detector then
+    local da = os.clock() - farmen.letzte < TIMEOUT and farmen.detector.da and farmen.detector.aktiv
+    pruefen("Player Detector", da)
+  end
+  local musik, musikAn = computerMit("musik_haupt")
+  local lagerung, lagerungAn = computerMit("musik_speicher")
+  if #musik > 0 then pruefen("Musik", musikAn == #musik and lagerungAn == #lagerung) end
+  return liste
+end
+
+local CHECK_ZEILE = 12  -- hier beginnt die Checklist, darueber ist Platz fuer 5 Zeilen Farmen
+
 local function farmenZeichnen(win, breite, h)
   ueberschrift(win, 2, breite - 2, "AKTIVE FARMEN")
-  local rText, rFarbe = reaktorZeile()
-  text(win, 2, 6, rText:sub(1, breite - 2), rFarbe)
-
-  if lager then  -- nur, wenn es eine Lageruebersicht gibt
-    local text1, farbe = "Lager I.O", colors.lime
-    if os.clock() - lager.letzte > 20 then text1, farbe = "Lager keine Verbindung", colors.red
-    elseif lager.problem then text1, farbe = "Lager n.i.o", colors.red
-    elseif #lager.knapp == 1 then text1, farbe = "Knapp: " .. tostring(lager.knapp[1]), colors.orange
-    elseif #lager.knapp > 1 then text1, farbe = "Lager: " .. #lager.knapp .. " Items knapp", colors.orange end
-    text(win, 2, 7, text1:sub(1, breite - 2), farbe)
-  end
   if not farmen.letzte or os.clock() - farmen.letzte >= TIMEOUT then
-    text(win, 2, 9, "Keine Verbindung", colors.red)
-    return
-  end
-  local anzahl = #farmen.an .. "/" .. farmen.gesamt
-  text(win, breite - #anzahl, 3, anzahl, colors.white)
-  if #farmen.an == 0 then
-    text(win, 2, 9, "Keine Farm aktiv", colors.lightGray)
-  end
+    text(win, 2, 6, "Keine Verbindung", colors.red)
+  else
+    local anzahl = #farmen.an .. "/" .. farmen.gesamt
+    text(win, breite - #anzahl, 3, anzahl, colors.white)
+    if #farmen.an == 0 then text(win, 2, 6, "Keine Farm aktiv", colors.lightGray) end
 
-  -- Bis 5 Farmen eine Spalte, darueber zwei. Ab 11 Farmen ohne Leerzeilen
-  local spalten = #farmen.an > 5 and 2 or 1
-  local abstand = #farmen.an > 10 and 1 or 2
-  local spalte = math.floor((breite - 2) / spalten)
-  local reihen = math.ceil(#farmen.an / spalten)
-  for i, name in ipairs(farmen.an) do
-    local x = 2 + math.floor((i - 1) / reihen) * spalte
-    local y = 9 + (i - 1) % reihen * abstand
-    if y <= h then
+    -- Bis 5 Farmen eine Spalte, darueber zwei
+    local reihen = CHECK_ZEILE - 7
+    local spalten = #farmen.an > reihen and 2 or 1
+    local spalte = math.floor((breite - 2) / spalten)
+    for i, name in ipairs(farmen.an) do
+      local x, y = 2 + math.floor((i - 1) / reihen) * spalte, 6 + (i - 1) % reihen
+      if i == reihen * 2 and #farmen.an > i then
+        text(win, x, y, "+ " .. #farmen.an - i + 1 .. " weitere", colors.lightGray)
+        break
+      end
       text(win, x, y, "\7", colors.lime)
       text(win, x + 2, y, tostring(name):sub(1, spalte - 3))
     end
   end
+
+  local liste, gut = checkliste(), 0
+  ueberschrift(win, 2, breite - 2, "CHECKLIST", CHECK_ZEILE)
+  for i, z in ipairs(liste) do
+    if z[3] == colors.lime then gut = gut + 1 end
+    local y = CHECK_ZEILE + 1 + i
+    if y <= h then
+      text(win, 2, y, z[1]:sub(1, breite - #z[2] - 4))
+      text(win, breite - #z[2], y, z[2], z[3])
+    end
+  end
+  local summe = gut .. "/" .. #liste
+  text(win, breite - #summe, CHECK_ZEILE, summe, gut == #liste and colors.lime or colors.orange)
 end
 
 local function speicherZeichnen(win, x, breite)
