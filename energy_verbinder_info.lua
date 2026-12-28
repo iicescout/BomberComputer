@@ -1,8 +1,8 @@
 -- SPEICHER-COMPUTER am Energy Pylon (als startup.lua speichern)
 -- ===== HIER ANPASSEN =====
 -- Energy Detectors, mehrere so: { "energyDetector_0", "energyDetector_2" }
-local INPUT  = { "energyDetector_0" }  -- in der Leitung ZUM Speicher
-local OUTPUT = { "energyDetector_1" }  -- in der Leitung VOM Speicher weg
+local INPUT  = { "energyDetector_1" }  -- in der Leitung ZUM Speicher
+local OUTPUT = { "energyDetector_0" }  -- in der Leitung VOM Speicher weg
 local EINHEIT = "FE"                   -- oder "RF" oder "OP", ist alles dasselbe
 -- =========================
 
@@ -52,6 +52,20 @@ local function messer(liste)
 end
 
 local inputLesen, outputLesen = messer(INPUT), messer(OUTPUT)
+
+-- Mit Taste T vertauscht. Steht in einer Datei, damit Updates es nicht zuruecksetzen
+local TAUSCH_DATEI = "speicher_tausch"
+if fs.exists(TAUSCH_DATEI) then inputLesen, outputLesen = outputLesen, inputLesen end
+
+local function tauschen()
+  inputLesen, outputLesen = outputLesen, inputLesen
+  if fs.exists(TAUSCH_DATEI) then fs.delete(TAUSCH_DATEI)
+  else
+    local f = fs.open(TAUSCH_DATEI, "w")
+    f.write("ja")
+    f.close()
+  end
+end
 
 -- ---------- Mitgezaehlter Speicherstand ----------
 local stand = nil      -- nil = es wurde noch kein Startwert eingegeben
@@ -145,7 +159,8 @@ local function messen()
       print("Input:  " .. rate(w.rein))
       print("Output: " .. rate(w.raus))
       print("")
-      print("Taste S = Speicherstand eingeben")
+      print("S = Speicherstand eingeben")
+      print("T = Input und Output tauschen")
       print("")
       print("Gefundene Energy Detectors:")
       for _, name in ipairs(peripheral.getNames()) do
@@ -159,7 +174,8 @@ end
 local function tasten()
   while true do
     local _, zeichen = os.pullEvent("char")
-    if zeichen:lower() == "s" then
+    if zeichen:lower() == "t" then tauschen()
+    elseif zeichen:lower() == "s" then
       eingabe = true
       kopf("SPEICHERSTAND EINGEBEN")
       print("Wie viel zeigt der Energiekern an?")
