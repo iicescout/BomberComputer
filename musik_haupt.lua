@@ -246,12 +246,56 @@ local function liederLaden()
   end
 end
 
+-- Alle Speicher-Computer, die sich je gemeldet haben: ID -> { name, dateien, frei, letzte }
+-- Die Namen stehen in einer Datei, damit nach einem Neustart auch die fehlenden auffallen
+local LAGER_DATEI = "musik_lager"
+local lager = {}
+if fs.exists(LAGER_DATEI) then
+  local f = fs.open(LAGER_DATEI, "r")
+  for zeile in f.readAll():gmatch("[^\n]+") do
+    local id, name = zeile:match("^(%d+) (.+)$")
+    if id then lager[tonumber(id)] = { name = name, dateien = {}, frei = 0 } end
+  end
+  f.close()
+end
+
+local function lagerSichern()
+  local zeilen = {}
+  for id, l in pairs(lager) do zeilen[#zeilen + 1] = id .. " " .. l.name end
+  local f = fs.open(LAGER_DATEI, "w")
+  f.write(table.concat(zeilen, "\n"))
+  f.close()
+end
+
+local function lagerMerken(id, n)
+  local name = type(n.name) == "string" and n.name:find("%S") and n.name:gsub("\n", " ") or "Speicher " .. id
+  local neu = not lager[id] or lager[id].name ~= name
+  lager[id] = { name = name, dateien = n.dateien, frei = tonumber(n.frei), letzte = os.clock() }
+  if neu then lagerSichern() end
+end
+
+local function lagerDa(l) return l.letzte ~= nil and os.clock() - l.letzte < 10 end
+
+local function lagerListe()
+  local liste, fehlen = {}, 0
+  for id, l in pairs(lager) do
+    liste[#liste + 1] = { id = id, l = l }
+    if not lagerDa(l) then fehlen = fehlen + 1 end
+  end
+  table.sort(liste, function(a, b)
+    if a.l.name:lower() ~= b.l.name:lower() then return a.l.name:lower() < b.l.name:lower() end
+    return a.id < b.id
+  end)
+  return liste, fehlen
+end
+
 local function speicherMerken(id, n)
   if type(n) ~= "table" or n.typ ~= "dateien" or type(n.dateien) ~= "table" then return end
   for name, eintrag in pairs(fern) do
     if eintrag.id == id then fern[name] = nil end
   end
   for name, groesse in pairs(n.dateien) do fern[name] = { id = id, groesse = groesse } end
+  lagerMerken(id, n)
   liederLaden()
 end
 
@@ -901,7 +945,7 @@ end
 
 local KNOPF = 10  -- Breite der Knoepfe LEISER und LAUTER
 local monB, monH = 0, 0
-local ansicht = "player"  -- oder "settings", "boxen", "zuordnen", "visu", "lieder", "reboot", "tanz"
+local ansicht = "player"  -- oder "settings", "boxen", "zuordnen", "visu", "lieder", "reboot", "tanz", "speicher"
 local zuordnung = nil     -- laufende Zuordnung: { karte, nr, anzahl }
 
 -- Auf der Boxen-Seite hat jede Box ein Feld am Rand, auf ihrer Hoehe
@@ -926,16 +970,18 @@ local function visuFeld(i, anzahl)
   return 2 + spalte * (breite + 2), 3 + (i - 1 - spalte * reihen) * 3, breite
 end
 
--- Settings-Menue: 8 Felder in zwei Spalten, je 3 Zeilen hoch
-local SETTINGS = { "visu", "boxen", "lieder", "tanz", "zufall", "wdh", "anwesend", "reboot" }
+-- Settings-Menue: zwei Spalten, jedes Feld 2 Zeilen hoch
+local SETTINGS = { "visu", "boxen", "lieder", "tanz", "zufall", "wdh", "anwesend", "speicher", "reboot" }
 local function settingsFeld(i)
   local breite = math.floor((monB - 4) / 2)
-  return 2 + (i - 1) % 2 * (breite + 2), 3 + math.floor((i - 1) / 2) * 4, breite
+  return 2 + (i - 1) % 2 * (breite + 2), 3 + math.floor((i - 1) / 2) * 3, breite
 end
 
 -- Liederliste: 7 Lieder pro Seite, jedes 2 Zeilen hoch
 local PRO_SEITE = 7
 local seite = 1
+local lagerSeite = 1
+local function lagerSeiten() return math.max(1, math.ceil(#lagerListe() / PRO_SEITE)) end
 local function seiten() return math.max(1, math.ceil(#LIEDER / PRO_SEITE)) end
 
 -- ---------- Fernbedienung ----------
@@ -988,6 +1034,8 @@ local function eingabe(event, a, x, y)
     a = a:lower()
     if ansicht == "settings" then
       return (a == "e" or a == "x") and "zurueck" or SETTINGS[tonumber(a)]
+    elseif ansicht == "speicher" then
+      return a == "x" and "zurueck" or nil
     elseif ansicht == "tanz" then
       if tonumber(a) then return "bodenwahl", tonumber(a) end
       return a == "x" and "zurueck" or nil
@@ -1018,9 +1066,17 @@ local function eingabe(event, a, x, y)
   elseif event == "monitor_touch" and ansicht == "settings" then
     for i, befehl in ipairs(SETTINGS) do
       local fx, fy, breite = settingsFeld(i)
-      if x >= fx and x < fx + breite and y >= fy and y <= fy + 2 then return befehl end
+      if x >= fx and x < fx + breite and y >= fy and y <= fy + 1 then return befehl end
     end
     return y >= monH - 1 and "zurueck" or nil
+  elseif event == "monitor_touch" and ansicht == "speicher" then
+    if y >= monH - 1 then
+      return (x <= 12 or x > monB - 12) and "lagerseite" or "zurueck", x <= 12 and -1 or 1
+    end
+    local zeile = math.floor((y - 3) / 2) + 1
+    local eintrag = zeile >= 1 and zeile <= PRO_SEITE and lagerListe()[(lagerSeite - 1) * PRO_SEITE + zeile]
+    if eintrag then return "lagerweg", eintrag.id end
+    return nil
   elseif event == "monitor_touch" and ansicht == "tanz" then
     if y >= monH - 1 then return "zurueck" end
     local anzahl = bodenDa() and #boden.muster + 1 or 0
@@ -1074,8 +1130,20 @@ end
 
 -- Oeffnet oder schliesst die Boxen-Seite, true = eine Box wurde umgeschaltet
 local function boxenBefehl(befehl, wert, still)
-  if befehl == "settings" or befehl == "reboot" or befehl == "boxen" or befehl == "tanz" then
+  if befehl == "settings" or befehl == "reboot" or befehl == "boxen" or befehl == "tanz"
+     or befehl == "speicher" then
     ansicht = befehl
+  elseif befehl == "lagerseite" then lagerSeite = (lagerSeite - 1 + wert) % lagerSeiten() + 1
+  elseif befehl == "lagerweg" then
+    -- Nur Computer ohne Antwort lassen sich aus der Liste nehmen
+    if lager[wert] and not lagerDa(lager[wert]) then
+      lager[wert] = nil
+      for name, eintrag in pairs(fern) do
+        if eintrag.id == wert then fern[name] = nil end
+      end
+      lagerSichern()
+      liederLaden()
+    end
   elseif befehl == "bodenwahl" then
     if bodenDa() and wert >= 0 and wert <= #boden.muster then
       boden.wahl = wert  -- sofort anzeigen, der Boden bestaetigt es gleich
@@ -1084,6 +1152,7 @@ local function boxenBefehl(befehl, wert, still)
   elseif befehl == "neustart" then
     standSpeichern()
     stoppen()
+    rednet.broadcast({ typ = "neustart" }, PROTOKOLL)  -- die Speicher starten mit neu
     os.reboot()
   elseif befehl == "visu" then ansicht = "visu"
   elseif befehl == "lieder" then
@@ -1119,11 +1188,14 @@ local function settingsSeite(text, mitte, b, h)
     { "NUR WENN JEMAND DA IST", modus.anwesend == 0 and "AUS" or not detectorFinden() and "kein Detector"
         or "im Umkreis von " .. modus.anwesend, modus.anwesend == 0 and colors.gray
         or detectorFinden() and colors.green or colors.orange },
-    { "REBOOT", "Computer neu starten", colors.red },
+    { "SPEICHER", #lagerListe() == 0 and "keine gefunden" or select(2, lagerListe()) > 0
+        and select(2, lagerListe()) .. " ohne Antwort!" or #lagerListe() .. " verbunden",
+      select(2, lagerListe()) > 0 and colors.red or #lagerListe() == 0 and colors.gray or colors.blue },
+    { "REBOOT", "alles neu starten", colors.red },
   }
   for i, f in ipairs(felder) do
     local x, y, breite = settingsFeld(i)
-    for k = 0, 2 do text(x, y + k, (" "):rep(breite), nil, f[3]) end
+    for k = 0, 1 do text(x, y + k, (" "):rep(breite), nil, f[3]) end
     for k = 1, 2 do
       local inhalt = f[k]:sub(1, breite)
       text(x + math.floor((breite - #inhalt) / 2), y + k - 1, inhalt, colors.white, f[3])
@@ -1135,7 +1207,7 @@ end
 local function rebootSeite(text, mitte, b, h)
   text(1, 1, (" "):rep(b), nil, colors.purple)
   mitte(1, "REBOOT", colors.white, colors.purple)
-  mitte(5, "Musik-Computer neu starten?", colors.yellow)
+  mitte(5, "Musik, Speicher und Tanzboden neu starten?", colors.yellow)
   mitte(7, "Die Musik spielt danach weiter.", colors.lightGray)
   local breite = math.floor(b / 2) - 3
   for y = 10, 13 do
@@ -1144,6 +1216,55 @@ local function rebootSeite(text, mitte, b, h)
   end
   text(3 + math.floor((breite - 2) / 2), 11, "JA", colors.white, colors.red)
   text(b - breite - 1 + math.floor((breite - 4) / 2), 11, "NEIN", colors.white, colors.green)
+end
+
+-- Welche Lieder auf einem Speicher liegen, z.B. "Zombie 1, 2"
+local function lagerInhalt(l)
+  local lieder, namen = {}, {}
+  for datei in pairs(l.dateien) do
+    local lied, teil = zerlegen(datei)
+    if lied then
+      if not lieder[lied] then
+        lieder[lied] = {}
+        namen[#namen + 1] = lied
+      end
+      table.insert(lieder[lied], teil)
+    end
+  end
+  table.sort(namen)
+  for i, lied in ipairs(namen) do
+    table.sort(lieder[lied])
+    namen[i] = (BEKANNT[lied] and BEKANNT[lied].titel or lied:gsub("_", " ")) .. " " .. table.concat(lieder[lied], ", ")
+  end
+  return #namen > 0 and table.concat(namen, " | ") or "leer"
+end
+
+local function speicherSeite(text, mitte, b, h)
+  text(1, 1, (" "):rep(b), nil, colors.purple)
+  mitte(1, "SPEICHER", colors.white, colors.purple)
+  lagerSeite = math.min(lagerSeite, lagerSeiten())
+  local liste, fehlen = lagerListe()
+  for zeile = 1, PRO_SEITE do
+    local eintrag = liste[(lagerSeite - 1) * PRO_SEITE + zeile]
+    if eintrag then
+      local l, y, antwortet = eintrag.l, 1 + zeile * 2, lagerDa(eintrag.l)
+      local farbe = antwortet and colors.green or colors.red
+      local info = not antwortet and "keine Antwort"
+        or l.frei and math.floor(l.frei / 1024) .. " KB frei" or "verbunden"
+      text(2, y, (" "):rep(b - 2), nil, farbe)
+      text(3, y, l.name:sub(1, b - #info - 6), colors.white, farbe)
+      text(b - 1 - #info, y, info, colors.white, farbe)
+      text(3, y + 1, (antwortet and lagerInhalt(l) or "Antippen = aus der Liste nehmen"):sub(1, b - 4),
+        colors.lightGray)
+    end
+  end
+  if #liste == 0 then mitte(6, "Kein Speicher-Computer gefunden", colors.orange) end
+  if lagerSeiten() > 1 then
+    text(2, h, "  < VOR.  ", colors.white, colors.gray)
+    text(b - 10, h, "  WEIT. > ", colors.white, colors.gray)
+  end
+  mitte(h - 1, #liste - fehlen .. " von " .. #liste .. " verbunden", fehlen > 0 and colors.red or colors.lightGray)
+  mitte(h, "  ZURUECK  ", colors.white, colors.blue)
 end
 
 local function tanzSeite(text, mitte, b, h)
@@ -1273,6 +1394,7 @@ local function zeichnen(spielt)
     elseif ansicht == "settings" then settingsSeite(text, mitte, b, h)
     elseif ansicht == "reboot" then rebootSeite(text, mitte, b, h)
     elseif ansicht == "tanz" then tanzSeite(text, mitte, b, h)
+    elseif ansicht == "speicher" then speicherSeite(text, mitte, b, h)
     else boxenSeite(text, mitte, b, h) end
     win.setVisible(true)
     return
