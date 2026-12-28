@@ -161,6 +161,7 @@ local function knappe()
 end
 
 local function messen()
+  local lagerZeit, funkZeit = -100, -100
   while true do
     local me = bridge()
     local ok, verbunden = false, nil
@@ -169,52 +170,69 @@ local function messen()
     elseif not ok or not verbunden then problem = "ME-Netzwerk nicht verbunden"
     else
       problem = nil
-      local gut, benutzt, gesamt = pcall(function() return me.getUsedItemStorage(), me.getTotalItemStorage() end)
-      belegt = gut and benutzt and gesamt and gesamt > 0 and benutzt / gesamt or nil
-      -- Kopie, weil am Monitor gerade etwas entfernt werden kann
-      for _, e in ipairs({ table.unpack(items) }) do
-        if not pcall(itemPruefen, me, e) then e.zustand = "Fehler" end
+      -- Alle Items gleichzeitig fragen, nacheinander wuerde jedes einen eigenen Tick brauchen
+      local aufgaben = {}
+      for i, e in ipairs(items) do
+        aufgaben[i] = function()
+          if not pcall(itemPruefen, me, e) then e.zustand = "Fehler" end
+        end
+      end
+      for i = 1, #aufgaben, 50 do
+        parallel.waitForAll(table.unpack(aufgaben, i, math.min(i + 49, #aufgaben)))
+      end
+      if os.clock() - lagerZeit >= 5 then
+        local gut, benutzt, gesamt = pcall(function() return me.getUsedItemStorage(), me.getTotalItemStorage() end)
+        belegt = gut and benutzt and gesamt and gesamt > 0 and benutzt / gesamt or nil
+        lagerZeit = os.clock()
       end
     end
-    if rednet.isOpen() then
+    os.queueEvent("lager_neu")
+    if rednet.isOpen() and os.clock() - funkZeit >= 4 then
       rednet.broadcast(signiert({ typ = "lager", problem = problem, knapp = knappe(), anzahl = #items,
         belegt = belegt }), FUNK)
+      funkZeit = os.clock()
     end
-    os.queueEvent("lager_neu")
-    -- Direkt nach einer Bestellung oefter nachsehen
-    local wartet = false
-    for _, e in ipairs(items) do wartet = wartet or e.auftrag ~= nil end
-    sleep(wartet and 1 or 5)
+    -- Solange etwas fehlt oder gebaut wird, zweimal pro Sekunde nachsehen
+    local spannend = false
+    for _, e in ipairs(items) do spannend = spannend or e.zustand ~= "gut" end
+    sleep(problem and 3 or spannend and 0.5 or 1)
   end
 end
 
 -- ---------- Auswahl neuer Items ----------
-local vorrat = nil   -- alles im Netzwerk, nur geladen, solange die Auswahl offen ist
+local vorrat = nil      -- alles im Netzwerk, wird aufgefrischt, solange die Auswahl offen ist
+local sortieren = true  -- nur beim Oeffnen, sonst wuerden die Zeilen unter dem Finger verrutschen
 local suche = ""
 
-local function vorratLaden()
-  vorrat = nil
+local function vorratLesen(abfragen)
   local me = bridge()
   if not me then return end
-  local gefunden, liste = {}, {}
-  for _, abfrage in ipairs({ "listItems", "listCraftableItems" }) do
+  local mengen, neue, bekannt = {}, {}, {}
+  for _, e in ipairs(vorrat or {}) do bekannt[e.name] = true end
+  for _, abfrage in ipairs(abfragen) do
     local ok, alle = pcall(me[abfrage])
-    if ok and type(alle) == "table" then
-      for _, ding in pairs(alle) do
-        local e = gefunden[ding.name]
-        if not e then
-          e = { name = ding.name, titel = sauber(ding.displayName), menge = ding.amount or 0 }
-          gefunden[ding.name] = e
-          liste[#liste + 1] = e
-        end
-        e.menge = math.max(e.menge, ding.amount or 0)
+    if not ok or type(alle) ~= "table" then return end
+    for _, ding in pairs(alle) do
+      mengen[ding.name] = math.max(mengen[ding.name] or 0, ding.amount or 0)
+      if not bekannt[ding.name] then
+        bekannt[ding.name] = true
+        local titel = sauber(ding.displayName)
+        neue[#neue + 1] = { name = ding.name, titel = titel,
+          suchtext = (titel .. "\n" .. ding.name .. "\n" .. modVon(ding.name)):lower() }
       end
     end
   end
-  table.sort(liste, function(a, b)
-    if a.menge ~= b.menge then return a.menge > b.menge end
-    return a.titel < b.titel
-  end)
+  local liste = vorrat or {}
+  for _, e in ipairs(neue) do liste[#liste + 1] = e end
+  for _, e in ipairs(liste) do e.menge = mengen[e.name] or 0 end
+  if sortieren then
+    table.sort(liste, function(a, b)
+      if a.menge ~= b.menge then return a.menge > b.menge end
+      if a.titel ~= b.titel then return a.titel < b.titel end
+      return a.name < b.name
+    end)
+    sortieren = false
+  end
   vorrat = liste
 end
 
@@ -223,10 +241,7 @@ local function treffer()
   for _, e in ipairs(items) do schon[e.name] = true end
   local wort = suche:lower()
   for _, e in ipairs(vorrat or {}) do
-    if not schon[e.name] and (e.titel:lower():find(wort, 1, true) or e.name:find(wort, 1, true)
-        or modVon(e.name):lower():find(wort, 1, true)) then
-      liste[#liste + 1] = e
-    end
+    if not schon[e.name] and e.suchtext:find(wort, 1, true) then liste[#liste + 1] = e end
   end
   return liste
 end
@@ -358,7 +373,7 @@ local function zeichnen()
   if ansicht == "liste" then
     titel("LAGER")
     knopf(1, 1, 10, "+ Item", colors.gray, function()
-      ansicht, seite, suche = "neu", 1, ""
+      ansicht, seite, suche, sortieren = "neu", 1, "", true
       os.queueEvent("lager_vorrat")
     end)
     if belegt then
@@ -458,7 +473,7 @@ local function zeichnen()
             gewaehlt = { name = e.name, titel = e.titel, min = 0, nachschub = true, menge = e.menge, zustand = "gut" }
             items[#items + 1] = gewaehlt
             sichern()
-            ansicht, seite, vorrat = "item", 1, nil
+            ansicht, seite = "item", 1
           end)
         end
       end
@@ -501,10 +516,18 @@ end
 
 -- Eigene Schleife, weil das Lesen des ganzen Lagers einen Moment dauert
 local function auswahlLaden()
+  local runde = 0
   while true do
-    os.pullEvent("lager_vorrat")
-    vorratLaden()
-    os.queueEvent("lager_neu")
+    if ansicht == "neu" then
+      -- Was herstellbar ist, aendert sich selten, deshalb nur jedes fuenfte Mal
+      vorratLesen(runde % 5 == 0 and { "listItems", "listCraftableItems" } or { "listItems" })
+      runde = runde + 1
+      os.queueEvent("lager_neu")
+      sleep(1)
+    else
+      runde = 0
+      os.pullEvent("lager_vorrat")
+    end
   end
 end
 
