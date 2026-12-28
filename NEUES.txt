@@ -1,3 +1,6 @@
+28.12.2026 20:41 Uhr  Fusionsreaktor zeigt FE/t
+- Unter Erzeugt steht, wie viel Energie er gerade macht
+
 28.12.2026 20:38 Uhr  Fusionsreaktor passt Einspritzrate an
 - Von 20 bis 500, je nach Brennstoff und Fehlerlevel
 - Grenzen stehen oben im Script, abschalten mit RATE_AUTO = false

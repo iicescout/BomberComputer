@@ -36,10 +36,29 @@ local function abstandAus(effizienz)
 end
 
 -- Fehlt eine Funktion in dieser Mod-Version, bleibt nur dieser eine Wert leer
-local function wert(p, funktion)
+local function wert(p, funktion, ...)
   if not p[funktion] then return nil end
-  local ok, w = pcall(p[funktion])
+  local ok, w = pcall(p[funktion], ...)
   return ok and tonumber(w) or nil
+end
+
+-- Mekanism rechnet in Joule, der Kurs steht in dessen Config (normal 1 J = 0,4 FE)
+local function inFE(joule)
+  if mekanismEnergyHelper then
+    local ok, fe = pcall(mekanismEnergyHelper.joulesToFE, joule)
+    if ok and tonumber(fe) then return tonumber(fe) end
+  end
+  return joule * 0.4
+end
+
+-- getProductionRate gilt fuer ein voll aufgeheiztes Gehaeuse, darum auf die jetzige
+-- Temperatur umrechnen. Der Effizienz-Bonus darin kommt nur in der Anzeige des Mods
+-- vor, nicht in der wirklich erzeugten Energie, und wird wieder herausgerechnet.
+local function erzeugung(p, effizienz)
+  local voll = wert(p, "getProductionRate")
+  local jetzt, ziel = wert(p, "getCaseTemperature"), wert(p, "getMaxCasingTemperature", false)
+  if not (voll and jetzt and ziel) or ziel <= 0 then return nil end
+  return inFE(voll / ((effizienz / 50 + 2) / 3) * jetzt / ziel)
 end
 
 local function auslesen()
@@ -59,6 +78,7 @@ local function auslesen()
     an = effizienz > 0,  -- brennt er, sind es immer mindestens 8 Prozent
     abstand = effizienz > 0 and abstandAus(effizienz) or nil,
     fehler = wert(p, "getErrorLevel"),
+    erzeugt = erzeugung(p, effizienz),
     plasma = wert(p, "getPlasmaTemperature"),
     rate = wert(p, "getInjectionRate"),
     deuterium = wert(p, "getDeuteriumFilledPercentage"),
@@ -208,6 +228,13 @@ local function grad(n)
   return komma("%.0f K", n)
 end
 
+local function energie(n)
+  if n >= 1e9 then return komma("%.2f Mrd FE/t", n / 1e9) end
+  if n >= 1e6 then return komma("%.2f Mio FE/t", n / 1e6) end
+  if n >= 1e4 then return komma("%.1f Tsd FE/t", n / 1e3) end
+  return komma("%.0f FE/t", n)
+end
+
 local function hochSchlecht(n, warnung, gefahr)
   return n >= gefahr and colors.red or n >= warnung and colors.orange or colors.lime
 end
@@ -265,17 +292,18 @@ local function zeichnen()
     zeile(6, "Fehlerlevel", d.fehler and komma("%.1f%%", d.fehler),
       d.fehler and hochSchlecht(d.fehler, 20, WARN_FEHLER))
 
-    zeile(8, "Plasma", d.plasma and grad(d.plasma), colors.lightBlue)
-    zeile(9, "Einspritzrate", d.rate and math.floor(d.rate) .. " " .. rateInfo, colors.white)
+    zeile(8, "Erzeugt", d.erzeugt and energie(d.erzeugt), colors.lime)
+    zeile(9, "Plasma", d.plasma and grad(d.plasma), colors.lightBlue)
+    zeile(10, "Einspritzrate", d.rate and math.floor(d.rate) .. " " .. rateInfo, colors.white)
 
-    zeile(11, "Deuterium", d.deuterium and komma("%.1f%%", d.deuterium * 100),
+    zeile(12, "Deuterium", d.deuterium and komma("%.1f%%", d.deuterium * 100),
       d.deuterium and tiefSchlecht(d.deuterium, 0.3, 0.05))
-    zeile(12, "Tritium", d.tritium and komma("%.1f%%", d.tritium * 100),
+    zeile(13, "Tritium", d.tritium and komma("%.1f%%", d.tritium * 100),
       d.tritium and tiefSchlecht(d.tritium, 0.3, 0.05))
-    zeile(13, "Regler", (aktion:gsub("%.", ",")), colors.yellow)
+    zeile(14, "Regler", (aktion:gsub("%.", ",")), colors.yellow)
 
     local w = warnung(d)
-    pille(text, 2, 15, b - 2, w or "Alles in Ordnung", w and colors.red or colors.green)
+    pille(text, 2, 16, b - 2, w or "Alles in Ordnung", w and colors.red or colors.green)
   end
   win.setVisible(true)
 end
