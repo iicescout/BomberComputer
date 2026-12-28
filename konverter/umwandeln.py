@@ -9,7 +9,7 @@ import imageio_ffmpeg
 import numpy as np
 from numba import njit
 
-TEIL = 40 * 8192          # 320 KB: unter dem Upload-Limit, 3 Teile passen auf einen Computer
+TEIL = 60 * 8192          # 480 KB: unter dem Upload-Limit, 2 Teile fuellen einen Computer
 HIER = os.path.dirname(os.path.abspath(__file__))
 FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 
@@ -102,7 +102,7 @@ def umwandeln(pfad):
     for i in range(teile):
         with open(os.path.join(ziel, f"{name}.{i + 1}v{teile}.dfpwm"), "wb") as f:
             f.write(daten[i * TEIL:(i + 1) * TEIL])
-    print(f"  Fertig: {teile} Teil(e), dafuer brauchst du {math.ceil(teile / 3)} Speicher-Computer")
+    print(f"  Fertig: {teile} Teil(e), dafuer brauchst du {math.ceil(teile / 2)} Speicher-Computer")
     return ziel
 
 
