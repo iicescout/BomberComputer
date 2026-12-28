@@ -10,7 +10,7 @@ local TIMEOUT = 3
 local REAKTOR_TIMEOUT = 6
 local PROJEKT = "iicescout/BomberComputer"
 -- Diese Scripts erscheinen nicht unter "Seiten", updaten geht trotzdem
-local AUSGEBLENDET = { schild_monitor = true, player_detector = true }
+local AUSGEBLENDET = { schild_monitor = true, player_detector = true, fusionreactor_mekanism = true }
 
 peripheral.find("modem", rednet.open)
 if not rednet.isOpen() then error("Kein Modem gefunden!", 0) end
@@ -379,7 +379,7 @@ local function kacheln(win, b, h, anzahl, kachel)
   end
 end
 
-local KURZ = { fissionreactor_mekansim = "Fission Reactor", fusionreactor_mekanism = "Fusion Reactor", lager_ae2 = "Lager AE2" }
+local KURZ = { fissionreactor_mekansim = "Fission Reactor", lager_ae2 = "Lager AE2" }
 local function schoenerName(script)
   if KURZ[script] then return KURZ[script] end
   return (script:gsub("_", " "):gsub("(%a)(%a*)", function(a, rest) return a:upper() .. rest end))
