@@ -135,6 +135,35 @@ end
 -- ---------- Oberflaeche ----------
 local knoepfe = {}  -- pro Bildschirm eine Liste
 
+-- ---------- Design, in allen BomberComputer-Scripts gleich ----------
+local DESIGN = {
+  [colors.black] = 0x12151C, [colors.gray] = 0x39414F, [colors.lightGray] = 0x96A0B0,
+  [colors.white] = 0xF2F4F8, [colors.green] = 0x3B9B68, [colors.lime] = 0x6FD49A,
+  [colors.red] = 0xB8475A, [colors.orange] = 0xE8A15A, [colors.yellow] = 0xEBCB7A,
+  [colors.blue] = 0x33557F, [colors.lightBlue] = 0x86B9EA,
+}
+local function designSetzen(ziel)
+  if not (ziel.isColor and ziel.isColor()) then return end
+  for farbe, wert in pairs(DESIGN) do ziel.setPaletteColor(farbe, wert) end
+end
+
+-- Schlanker Knopf mit runden Ecken, 3 Zeilen hoch, der Rand ist ein Drittel Zeile dick
+local function pille(text, x, y, breite, inhalt, farbe, rand)
+  rand = rand or farbe
+  local rechts, innen = x + breite - 1, breite - 2
+  text(x, y, "\159", colors.black, rand)
+  text(x + 1, y, ("\143"):rep(innen), colors.black, rand)
+  text(rechts, y, "\144", rand, colors.black)
+  text(x, y + 1, "\149", rand, farbe)
+  text(x + 1, y + 1, (" "):rep(innen), colors.white, farbe)
+  text(rechts, y + 1, "\149", farbe, rand)
+  text(x, y + 2, "\130", rand, colors.black)
+  text(x + 1, y + 2, ("\131"):rep(innen), rand, colors.black)
+  text(rechts, y + 2, "\129", rand, colors.black)
+  inhalt = inhalt:sub(1, innen)
+  text(x + math.floor((breite - #inhalt) / 2), y + 1, inhalt, colors.white, farbe)
+end
+
 local function mitte(win, x, y, breite, text)
   text = text:sub(1, breite)
   win.setCursorPos(x + math.floor((breite - #text) / 2), y)
@@ -158,8 +187,22 @@ local function knopf(win, liste, k)
   liste[#liste + 1] = k
 end
 
+-- Ueberschrift mit schlankem Knopf darunter, zusammen 4 Zeilen hoch
+local function kachel(win, liste, k)
+  local function text(x, y, inhalt, farbe, hinter)
+    win.setCursorPos(x, y)
+    win.setTextColor(farbe)
+    win.setBackgroundColor(hinter)
+    win.write(inhalt)
+  end
+  text(k.x, k.y, k.titel:sub(1, k.b), colors.white, colors.black)
+  pille(text, k.x, k.y + 1, k.b, k.text, k.farbe)
+  k.h = 4
+  liste[#liste + 1] = k
+end
+
 local function zurueckKnopf(win, liste)
-  knopf(win, liste, { x = 1, y = 1, b = 8, h = 1, text = "< Menue", farbe = colors.gray,
+  knopf(win, liste, { x = 1, y = 1, b = 9, h = 1, text = "< Zurueck", farbe = colors.gray,
     taste = "z", aktion = function() seite = "start" end })
 end
 
@@ -174,47 +217,51 @@ local seiten = {}
 
 function seiten.start(win, liste, b, h)
   mitte(win, 1, 1, b, "HAUPTSYSTEM")
-  local hoehe = math.floor((h - 5) / 2)
-  knopf(win, liste, { x = 2, y = 3, b = b - 2, h = hoehe, text = "FARMEN",
-    text2 = anzahlAn() .. " von " .. #FARMEN .. " an", farbe = colors.green,
+  kachel(win, liste, { x = 2, y = 4, b = b - 2, titel = "Farmen",
+    text = anzahlAn() .. " von " .. #FARMEN .. " an", farbe = colors.green,
     taste = "1", aktion = function() seite = "farmen" end })
-  knopf(win, liste, { x = 2, y = 4 + hoehe, b = b - 2, h = hoehe, text = "PLAYER DETECTOR",
-    text2 = detectorText(), farbe = colors.purple,
+  kachel(win, liste, { x = 2, y = 11, b = b - 2, titel = "Player Detector",
+    text = detectorText(), farbe = sperrgrund() and colors.red or colors.green,
     taste = "2", aktion = function() seite = "detector" end })
 end
 
 function seiten.farmen(win, liste, b, h)
-  mitte(win, 9, 1, b - 8, "FARMEN")
+  mitte(win, 10, 1, b - 9, "FARMEN")
   zurueckKnopf(win, liste)
   local gesperrt = sperrgrund() ~= nil
   local reihen = math.ceil(#FARMEN / 3)
   local kb = math.floor((b - 2) / 3)
   local kh = math.max(1, math.floor((h - 4 - reihen) / reihen))
   for i, farm in ipairs(FARMEN) do
-    local text, farbe = "AUS", colors.red
-    if not geraetOk[i] then text, farbe = "FEHLER", colors.orange
-    elseif status[farm.name] then text, farbe = "AN", colors.green
-    elseif gesperrt then text, farbe = "GESPERRT", colors.gray end
-    knopf(win, liste, {
-      x = 1 + ((i - 1) % 3) * (kb + 1), y = 3 + math.floor((i - 1) / 3) * (kh + 1),
-      b = kb, h = kh, text = farm.name, text2 = text, farbe = farbe,
-      taste = tostring(i), aktion = function() farmSchalten(i) end })
+    local text, farbe = "Aus", colors.red
+    if not geraetOk[i] then text, farbe = "Fehler", colors.orange
+    elseif status[farm.name] then text, farbe = "An", colors.green
+    elseif gesperrt then text, farbe = "Sperre", colors.gray end
+    local x = 1 + ((i - 1) % 3) * (kb + 1)
+    local aktion = function() farmSchalten(i) end
+    if reihen * 4 <= h - 5 then
+      kachel(win, liste, { x = x, y = 3 + math.floor((i - 1) / 3) * 4, b = kb, titel = farm.name,
+        text = text, farbe = farbe, taste = tostring(i), aktion = aktion })
+    else  -- bei sehr vielen Farmen kompakter
+      knopf(win, liste, { x = x, y = 3 + math.floor((i - 1) / 3) * (kh + 1), b = kb, h = kh,
+        text = farm.name, text2 = text, farbe = farbe, taste = tostring(i), aktion = aktion })
+    end
   end
   local halb = math.floor((b - 1) / 2)
-  knopf(win, liste, { x = 1, y = h - 1, b = halb, h = 1, text = "ALLE AN",
+  knopf(win, liste, { x = 1, y = h - 1, b = halb, h = 1, text = "Alle an",
     farbe = gesperrt and colors.gray or colors.green,
     taste = "a", aktion = function() alleSchalten(true) end })
-  knopf(win, liste, { x = halb + 2, y = h - 1, b = b - halb - 1, h = 1, text = "ALLE AUS",
+  knopf(win, liste, { x = halb + 2, y = h - 1, b = b - halb - 1, h = 1, text = "Alle aus",
     farbe = colors.red, taste = "n", aktion = function() alleSchalten(false) end })
 end
 
 function seiten.detector(win, liste, b, h)
-  mitte(win, 9, 1, b - 8, "PLAYER DETECTOR")
+  mitte(win, 10, 1, b - 9, "PLAYER DETECTOR")
   zurueckKnopf(win, liste)
   local function zeile(y, name, wert, gut)
     win.setBackgroundColor(colors.black)
     win.setCursorPos(2, y)
-    win.setTextColor(colors.white)
+    win.setTextColor(colors.lightGray)
     win.write(name)
     win.setCursorPos(13, y)
     win.setTextColor(gut and colors.lime or colors.red)
@@ -222,20 +269,20 @@ function seiten.detector(win, liste, b, h)
   end
   local da = verbunden()
   local an, jemand = da and detector.aktiv, da and #detector.online > 0
-  zeile(4, "Funk:", da and "verbunden" or "getrennt", da)
-  zeile(5, "Detector:", an and "aktiv" or "aus", an)
-  zeile(6, "Spieler:", jemand and table.concat(detector.online, ", ") or "offline", jemand)
+  zeile(4, "Funk", da and "verbunden" or "getrennt", da)
+  zeile(5, "Detector", an and "aktiv" or "aus", an)
+  zeile(6, "Spieler", jemand and table.concat(detector.online, ", ") or "offline", jemand)
   local frei = sperrgrund() == nil
-  zeile(7, "Farmen:", frei and "freigegeben" or "gesperrt", frei)
-  zeile(8, "Computer:", da and "ID " .. detector.id or "keiner", da)
-  knopf(win, liste, { x = 2, y = 10, b = b - 2, h = 5,
-    text = an and "DEAKTIVIEREN" or "AKTIVIEREN",
-    text2 = an and "schaltet Farmen aus" or nil,
+  zeile(7, "Farmen", frei and "freigegeben" or "gesperrt", frei)
+  zeile(8, "Computer", da and "ID " .. detector.id or "keiner", da)
+  kachel(win, liste, { x = 2, y = 11, b = b - 2, titel = an and "Schaltet Farmen mit aus" or "Detector",
+    text = an and "Deaktivieren" or "Aktivieren",
     farbe = not da and colors.gray or an and colors.red or colors.green,
     taste = "d", aktion = detectorSchalten })
 end
 
 local function zeichnenAuf(ziel, name)
+  designSetzen(ziel)
   local b, h = ziel.getSize()
   local win = window.create(ziel, 1, 1, b, h, false)
   local liste = {}

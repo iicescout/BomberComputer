@@ -943,6 +943,53 @@ local function zeit(sekunden)
   return string.format("%d:%02d", math.floor(sekunden / 60), sekunden % 60)
 end
 
+-- ---------- Design, in allen BomberComputer-Scripts gleich ----------
+local DESIGN = {
+  [colors.black] = 0x12151C, [colors.gray] = 0x39414F, [colors.lightGray] = 0x96A0B0,
+  [colors.white] = 0xF2F4F8, [colors.green] = 0x3B9B68, [colors.lime] = 0x6FD49A,
+  [colors.red] = 0xB8475A, [colors.orange] = 0xE8A15A, [colors.yellow] = 0xEBCB7A,
+  [colors.blue] = 0x33557F, [colors.lightBlue] = 0x86B9EA,
+}
+local function designSetzen(ziel)
+  if not (ziel.isColor and ziel.isColor()) then return end
+  for farbe, wert in pairs(DESIGN) do ziel.setPaletteColor(farbe, wert) end
+end
+-- Die Visualizer brauchen das kraeftige Blau, deshalb hat die Leiste hier einen eigenen Farbplatz
+DESIGN[colors.pink], DESIGN[colors.blue] = DESIGN[colors.blue], nil
+local LEISTE = colors.pink
+
+-- Schlanker Knopf mit runden Ecken, 3 Zeilen hoch, der Rand ist ein Drittel Zeile dick
+local function pille(text, x, y, breite, inhalt, farbe, rand)
+  rand = rand or farbe
+  local rechts, innen = x + breite - 1, breite - 2
+  text(x, y, "\159", colors.black, rand)
+  text(x + 1, y, ("\143"):rep(innen), colors.black, rand)
+  text(rechts, y, "\144", rand, colors.black)
+  text(x, y + 1, "\149", rand, farbe)
+  text(x + 1, y + 1, (" "):rep(innen), colors.white, farbe)
+  text(rechts, y + 1, "\149", farbe, rand)
+  text(x, y + 2, "\130", rand, colors.black)
+  text(x + 1, y + 2, ("\131"):rep(innen), rand, colors.black)
+  text(rechts, y + 2, "\129", rand, colors.black)
+  inhalt = inhalt:sub(1, innen)
+  text(x + math.floor((breite - #inhalt) / 2), y + 1, inhalt, colors.white, farbe)
+end
+
+-- Leert den Bildschirm und schreibt die Titelleiste
+local function kopf(titel)
+  designSetzen(term)
+  term.setTextColor(colors.white)
+  term.setBackgroundColor(colors.black)
+  term.clear()
+  term.setCursorPos(1, 1)
+  term.setBackgroundColor(LEISTE)
+  term.write((" "):rep((term.getSize())))
+  term.setCursorPos(2, 1)
+  term.write(titel)
+  term.setBackgroundColor(colors.black)
+  term.setCursorPos(1, 3)
+end
+
 local KNOPF = 10  -- Breite der Knoepfe LEISER und LAUTER
 local monB, monH = 0, 0
 local ansicht = "player"  -- oder "settings", "boxen", "zuordnen", "visu", "lieder", "reboot", "tanz", "speicher"
@@ -970,11 +1017,12 @@ local function visuFeld(i, anzahl)
   return 2 + spalte * (breite + 2), 3 + (i - 1 - spalte * reihen) * 3, breite
 end
 
--- Settings-Menue: zwei Spalten, jedes Feld 2 Zeilen hoch
+-- Settings-Menue: 3 x 3 Felder, die Ueberschrift steht ueber dem Knopf
 local SETTINGS = { "visu", "boxen", "lieder", "tanz", "zufall", "wdh", "anwesend", "speicher", "reboot" }
 local function settingsFeld(i)
-  local breite = math.floor((monB - 4) / 2)
-  return 2 + (i - 1) % 2 * (breite + 2), 3 + math.floor((i - 1) / 2) * 3, breite
+  local schritt = math.floor((monB + 1) / 3)
+  return math.floor((monB - schritt * 3 + 3) / 2) + 1 + (i - 1) % 3 * schritt,
+    3 + math.floor((i - 1) / 3) * 5, schritt - 3
 end
 
 -- Liederliste: 7 Lieder pro Seite, jedes 2 Zeilen hoch
@@ -1063,10 +1111,13 @@ local function eingabe(event, a, x, y)
     return a == "p" and "start" or a
   elseif event == "key" then
     return a == keys.right and "vor" or a == keys.left and "rueck" or nil
+  elseif event == "monitor_touch" and y == 1 and x <= 10
+     and ansicht ~= "player" and ansicht ~= "boxen" and ansicht ~= "zuordnen" then
+    return "zurueck"
   elseif event == "monitor_touch" and ansicht == "settings" then
     for i, befehl in ipairs(SETTINGS) do
       local fx, fy, breite = settingsFeld(i)
-      if x >= fx and x < fx + breite and y >= fy and y <= fy + 1 then return befehl end
+      if x >= fx and x < fx + breite and y >= fy and y <= fy + 3 then return befehl end
     end
     return y >= monH - 1 and "zurueck" or nil
   elseif event == "monitor_touch" and ansicht == "speicher" then
@@ -1082,7 +1133,7 @@ local function eingabe(event, a, x, y)
     local anzahl = bodenDa() and #boden.muster + 1 or 0
     for i = 1, anzahl do
       local fx, fy, breite = visuFeld(i, anzahl)
-      if x >= fx and x < fx + breite and y >= fy and y <= fy + 1 then return "bodenwahl", i - 1 end
+      if x >= fx and x < fx + breite and y >= fy and y <= fy + 2 then return "bodenwahl", i - 1 end
     end
     return nil
   elseif event == "monitor_touch" and ansicht == "reboot" then
@@ -1099,7 +1150,7 @@ local function eingabe(event, a, x, y)
   elseif event == "monitor_touch" and ansicht == "visu" then
     for i = 1, #VISUALIZER do
       local fx, fy, breite = visuFeld(i)
-      if x >= fx and x < fx + breite and y >= fy and y <= fy + 1 then return "visuwahl", i end
+      if x >= fx and x < fx + breite and y >= fy and y <= fy + 2 then return "visuwahl", i end
     end
     if y >= monH - 1 then return "zurueck" end
     return nil
@@ -1175,47 +1226,41 @@ local function boxenBefehl(befehl, wert, still)
 end
 
 local function settingsSeite(text, mitte, b, h)
-  text(1, 1, (" "):rep(b), nil, colors.purple)
-  mitte(1, "SETTINGS", colors.white, colors.purple)
+  text(1, 1, (" "):rep(b), nil, LEISTE)
+  mitte(1, "SETTINGS", colors.white, LEISTE)
+  local lagerZahl, fehlen = #lagerListe(), select(2, lagerListe())
+  local umkreis = modus.anwesend
   local felder = {
-    { "VISUALIZER", VISUALIZER[visu].name, colors.blue },
-    { "BOXEN", #speakerListe() .. " von " .. #alleSpeaker() .. " an", colors.blue },
-    { "LIEDER", LIEDER[auswahl].titel, colors.blue },
-    { "TANZBODEN", bodenDa() and (boden.muster[boden.wahl] or "Automatisch") or "nicht verbunden",
-      bodenDa() and colors.blue or colors.gray },
-    { "ZUFALL", modus.zufall and "AN" or "AUS", modus.zufall and colors.green or colors.gray },
-    { "WIEDERHOLEN", modus.wdh:upper(), modus.wdh ~= "aus" and colors.green or colors.gray },
-    { "NUR WENN JEMAND DA IST", modus.anwesend == 0 and "AUS" or not detectorFinden() and "kein Detector"
-        or "im Umkreis von " .. modus.anwesend, modus.anwesend == 0 and colors.gray
-        or detectorFinden() and colors.green or colors.orange },
-    { "SPEICHER", #lagerListe() == 0 and "keine gefunden" or select(2, lagerListe()) > 0
-        and select(2, lagerListe()) .. " ohne Antwort!" or #lagerListe() .. " verbunden",
-      select(2, lagerListe()) > 0 and colors.red or #lagerListe() == 0 and colors.gray or colors.blue },
-    { "REBOOT", "alles neu starten", colors.red },
+    { "Visualizer", VISUALIZER[visu].name, LEISTE },
+    { "Boxen", #speakerListe() .. " von " .. #alleSpeaker(), LEISTE },
+    { "Lieder", LIEDER[auswahl].titel, LEISTE },
+    { "Tanzboden", bodenDa() and (boden.muster[boden.wahl] or "Automatisch") or "Fehlt",
+      bodenDa() and LEISTE or colors.gray },
+    { "Zufall", modus.zufall and "An" or "Aus", modus.zufall and colors.green or colors.gray },
+    { "Wiederholen", modus.wdh:sub(1, 1):upper() .. modus.wdh:sub(2),
+      modus.wdh ~= "aus" and colors.green or colors.gray },
+    { "Nur wenn da", umkreis == 0 and "Aus" or not detectorFinden() and "Kein Sensor" or umkreis .. " Bloecke",
+      umkreis == 0 and colors.gray or detectorFinden() and colors.green or colors.orange },
+    { "Speicher", lagerZahl == 0 and "Fehlt" or fehlen > 0 and fehlen .. " aus!" or lagerZahl .. " an",
+      fehlen > 0 and colors.red or lagerZahl == 0 and colors.gray or LEISTE, fehlen > 0 and colors.green },
+    { "Reboot", "Neu starten", colors.red },
   }
   for i, f in ipairs(felder) do
     local x, y, breite = settingsFeld(i)
-    for k = 0, 1 do text(x, y + k, (" "):rep(breite), nil, f[3]) end
-    for k = 1, 2 do
-      local inhalt = f[k]:sub(1, breite)
-      text(x + math.floor((breite - #inhalt) / 2), y + k - 1, inhalt, colors.white, f[3])
-    end
+    text(x, y, f[1]:sub(1, breite), colors.white)
+    pille(text, x, y + 1, breite, f[2], f[3], f[4] or nil)
   end
-  mitte(h, "  ZURUECK  ", colors.white, colors.gray)
+  text(1, 1, "< Zurueck ", colors.white, colors.gray)
 end
 
 local function rebootSeite(text, mitte, b, h)
-  text(1, 1, (" "):rep(b), nil, colors.purple)
-  mitte(1, "REBOOT", colors.white, colors.purple)
+  text(1, 1, (" "):rep(b), nil, LEISTE)
+  mitte(1, "REBOOT", colors.white, LEISTE)
   mitte(5, "Musik, Speicher und Tanzboden neu starten?", colors.yellow)
   mitte(7, "Die Musik spielt danach weiter.", colors.lightGray)
   local breite = math.floor(b / 2) - 3
-  for y = 10, 13 do
-    text(3, y, (" "):rep(breite), nil, colors.red)
-    text(b - breite - 1, y, (" "):rep(breite), nil, colors.green)
-  end
-  text(3 + math.floor((breite - 2) / 2), 11, "JA", colors.white, colors.red)
-  text(b - breite - 1 + math.floor((breite - 4) / 2), 11, "NEIN", colors.white, colors.green)
+  pille(text, 3, 10, breite, "Ja", colors.red)
+  pille(text, b - breite - 1, 10, breite, "Nein", colors.green)
 end
 
 -- Welche Lieder auf einem Speicher liegen, z.B. "Zombie 1, 2"
@@ -1240,8 +1285,8 @@ local function lagerInhalt(l)
 end
 
 local function speicherSeite(text, mitte, b, h)
-  text(1, 1, (" "):rep(b), nil, colors.purple)
-  mitte(1, "SPEICHER", colors.white, colors.purple)
+  text(1, 1, (" "):rep(b), nil, LEISTE)
+  mitte(1, "SPEICHER", colors.white, LEISTE)
   lagerSeite = math.min(lagerSeite, lagerSeiten())
   local liste, fehlen = lagerListe()
   for zeile = 1, PRO_SEITE do
@@ -1264,32 +1309,30 @@ local function speicherSeite(text, mitte, b, h)
     text(b - 10, h, "  WEIT. > ", colors.white, colors.gray)
   end
   mitte(h - 1, #liste - fehlen .. " von " .. #liste .. " verbunden", fehlen > 0 and colors.red or colors.lightGray)
-  mitte(h, "  ZURUECK  ", colors.white, colors.blue)
+  text(1, 1, "< Zurueck ", colors.white, colors.gray)
 end
 
 local function tanzSeite(text, mitte, b, h)
-  text(1, 1, (" "):rep(b), nil, colors.purple)
-  mitte(1, "TANZBODEN", colors.white, colors.purple)
+  text(1, 1, (" "):rep(b), nil, LEISTE)
+  mitte(1, "TANZBODEN", colors.white, LEISTE)
   if bodenDa() then
     local anzahl = #boden.muster + 1
     for i = 1, anzahl do
       local x, y, breite = visuFeld(i, anzahl)
       local an = boden.wahl == i - 1
       local farbe = an and colors.green or colors.gray
-      for k = 0, 1 do text(x, y + k, (" "):rep(breite), nil, farbe) end
-      text(x + 1, y, (i - 1 .. ") " .. (boden.muster[i - 1] or "Automatisch")):sub(1, breite - 1), colors.white, farbe)
-      if an then text(x + 1, y + 1, "   ausgewaehlt", colors.white, farbe) end
+      pille(text, x, y, breite, i - 1 .. ") " .. (boden.muster[i - 1] or "Automatisch"), farbe)
     end
   else
     mitte(6, "Kein Tanzboden gefunden", colors.orange)
     mitte(8, "Ist sein Computer an und verbunden?", colors.lightGray)
   end
-  mitte(h, "  ZURUECK  ", colors.white, colors.blue)
+  text(1, 1, "< Zurueck ", colors.white, colors.gray)
 end
 
 local function liederSeite(text, mitte, b, h)
-  text(1, 1, (" "):rep(b), nil, colors.purple)
-  mitte(1, "LIEDER  (" .. #LIEDER .. ")", colors.white, colors.purple)
+  text(1, 1, (" "):rep(b), nil, LEISTE)
+  mitte(1, "LIEDER  (" .. #LIEDER .. ")", colors.white, LEISTE)
   seite = math.min(seite, seiten())
   for zeile = 1, PRO_SEITE do
     local nr = (seite - 1) * PRO_SEITE + zeile
@@ -1308,20 +1351,18 @@ local function liederSeite(text, mitte, b, h)
     text(b - 10, h, "  WEIT. > ", colors.white, colors.gray)
     mitte(h - 1, "Seite " .. seite .. " von " .. seiten(), colors.lightGray)
   end
-  mitte(h, "  ZURUECK  ", colors.white, colors.blue)
+  text(1, 1, "< Zurueck ", colors.white, colors.gray)
 end
 
 local function visuSeite(text, mitte, b, h)
-  text(1, 1, (" "):rep(b), nil, colors.purple)
-  mitte(1, "VISUALIZER WAEHLEN", colors.white, colors.purple)
+  text(1, 1, (" "):rep(b), nil, LEISTE)
+  mitte(1, "VISUALIZER WAEHLEN", colors.white, LEISTE)
   for i, v in ipairs(VISUALIZER) do
     local x, y, breite = visuFeld(i)
     local farbe = i == visu and colors.green or colors.gray
-    for k = 0, 1 do text(x, y + k, (" "):rep(breite), nil, farbe) end
-    text(x + 1, y, i .. ") " .. v.name, colors.white, farbe)
-    if i == visu then text(x + 1, y + 1, "   ausgewaehlt", colors.white, farbe) end
+    pille(text, x, y, breite, i .. ") " .. v.name, farbe)
   end
-  mitte(h, "  ZURUECK  ", colors.white, colors.blue)
+  text(1, 1, "< Zurueck ", colors.white, colors.gray)
 end
 
 local function boxenSeite(text, mitte, b, h)
@@ -1355,14 +1396,14 @@ local function boxenSeite(text, mitte, b, h)
     mitte(6, "macht gerade Ton?", colors.white)
     mitte(8, "Tippe ihr Feld an", colors.lightGray)
     mitte(10, "Box " .. zuordnung.nr .. " von " .. zuordnung.anzahl, colors.yellow)
-    mitte(h - 2, "  ABBRECHEN  ", colors.white, colors.gray)
+    mitte(h - 2, "  Abbrechen  ", colors.white, colors.gray)
   else
     mitte(2, "BOXEN", colors.yellow)
     mitte(5, #speakerListe() .. " von " .. #alleSpeaker() .. " an", colors.white)
     mitte(7, "Feld antippen", colors.lightGray)
     mitte(8, "= ON oder OFF", colors.lightGray)
-    mitte(h - 6, "  ZUORDNEN  ", colors.white, colors.blue)
-    mitte(h - 2, "  ZURUECK  ", colors.white, colors.gray)
+    mitte(h - 6, "  Zuordnen  ", colors.white, LEISTE)
+    mitte(h - 2, "  Zurueck  ", colors.white, colors.gray)
   end
 end
 
@@ -1370,6 +1411,7 @@ local function zeichnen(spielt)
   local mon = peripheral.find("monitor")
   if not mon then return end
   mon.setTextScale(1)
+  designSetzen(mon)
   local b, h = mon.getSize()
   monB, monH = b, h
   local win = window.create(mon, 1, 1, b, h, false)
@@ -1399,9 +1441,9 @@ local function zeichnen(spielt)
     win.setVisible(true)
     return
   end
-  text(1, 1, (" "):rep(b), nil, colors.purple)
+  text(1, 1, (" "):rep(b), nil, LEISTE)
   text(1, 1, " Settings ", colors.white, colors.gray)
-  mitte(1, pausiert and (autoPause and "NIEMAND DA" or "PAUSE") or spielt and "JETZT LAEUFT" or "MUSIK-PLAYER", colors.white, colors.purple)
+  mitte(1, pausiert and (autoPause and "NIEMAND DA" or "PAUSE") or spielt and "JETZT LAEUFT" or "MUSIK-PLAYER", colors.white, LEISTE)
   mitte(3, LIEDER[auswahl].titel, colors.yellow)
 
   local oben, platz = 5, h - 11
@@ -1412,8 +1454,8 @@ local function zeichnen(spielt)
   local pos = spielt and position() or 0
   local breite = b - 2
   local fertig = dauer > 0 and math.floor(breite * pos / dauer + 0.5) or 0
-  text(2, h - 5, (" "):rep(fertig), nil, colors.purple)
-  text(2 + fertig, h - 5, (" "):rep(breite - fertig), nil, colors.gray)
+  text(2, h - 5, ("\140"):rep(fertig), colors.lightBlue)
+  text(2 + fertig, h - 5, ("\140"):rep(breite - fertig), colors.gray)
   if spielt then
     local rest = "noch " .. zeit(math.ceil(dauer - pos))
     text(2, h - 4, zeit(pos) .. " / " .. zeit(dauer), colors.lightGray)
@@ -1427,18 +1469,17 @@ local function zeichnen(spielt)
     end
   end
 
-  local mitteText = pausiert and "WEITER" or spielt and "PAUSE" or "START"
-  local namen = { "|<", "-" .. SPULEN .. "s", mitteText, "STOPP", "+" .. SPULEN .. "s", ">|" }
+  local mitteText = pausiert and "Weiter" or spielt and "Pause" or "Start"
+  local namen = { "|<", "-" .. SPULEN .. "s", mitteText, "Stopp", "+" .. SPULEN .. "s", ">|" }
   for i, name in ipairs(namen) do
     local farbe = colors.gray
-    if i == 3 then farbe = mitteText == "PAUSE" and colors.orange or colors.green
+    if i == 3 then farbe = mitteText == "Pause" and colors.orange or colors.green
     elseif i == 4 and spielt then farbe = colors.red end
-    text(knopfX(i), h - 2, (" "):rep(7), nil, farbe)
-    text(knopfX(i) + math.floor((7 - #name) / 2), h - 2, name, colors.white, farbe)
+    pille(text, knopfX(i), h - 3, 7, name, farbe)
   end
 
-  text(2, h, " - LEISER ", colors.white, colors.blue)
-  text(b - KNOPF, h, " + LAUTER ", colors.white, colors.blue)
+  text(2, h, " - Leiser ", colors.white, LEISTE)
+  text(b - KNOPF, h, " + Lauter ", colors.white, LEISTE)
   mitte(h, "Laut: " .. math.floor(STUFEN[stufe] * 100 + 0.5) .. "%", colors.white)
   win.setVisible(true)
 end
@@ -1577,16 +1618,12 @@ while true do
   fernSenden(false)
   if ansicht == "zuordnen" then zuordnen() end
   zeichnen(false)
-  term.clear()
-  term.setCursorPos(1, 1)
-  print("=== Musik-Player ===")
+  kopf("MUSIK-PLAYER")
   print("PIN fuer die Fernbedienung: " .. pin)
   print("Lied: " .. LIEDER[auswahl].titel .. "  (" .. auswahl .. " von " .. #LIEDER .. ")")
   print("Teile: " .. #dateien() .. " von " .. LIEDER[auswahl].teile)
-  for _, datei in ipairs(dateien()) do
-    print("  " .. datei .. (fs.exists(datei) and "" or "  (Speicher " .. fern[datei].id .. ")"))
-  end
   print(#speakerListe() .. " von " .. #alleSpeaker() .. " Boxen an")
+  print("")
   print("P = Start/Pause   S = Stopp")
   print("N = Naechstes     B = Voriges")
   print("Pfeil links/rechts = Spulen")

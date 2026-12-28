@@ -40,6 +40,33 @@ local function herunterladen(datei)
   return inhalt
 end
 
+-- ---------- Design, in allen BomberComputer-Scripts gleich ----------
+local DESIGN = {
+  [colors.black] = 0x12151C, [colors.gray] = 0x39414F, [colors.lightGray] = 0x96A0B0,
+  [colors.white] = 0xF2F4F8, [colors.green] = 0x3B9B68, [colors.lime] = 0x6FD49A,
+  [colors.red] = 0xB8475A, [colors.orange] = 0xE8A15A, [colors.yellow] = 0xEBCB7A,
+  [colors.blue] = 0x33557F, [colors.lightBlue] = 0x86B9EA,
+}
+local function designSetzen(ziel)
+  if not (ziel.isColor and ziel.isColor()) then return end
+  for farbe, wert in pairs(DESIGN) do ziel.setPaletteColor(farbe, wert) end
+end
+
+-- Leert den Bildschirm und schreibt die Titelleiste
+local function kopf(titel)
+  designSetzen(term)
+  term.setTextColor(colors.white)
+  term.setBackgroundColor(colors.black)
+  term.clear()
+  term.setCursorPos(1, 1)
+  term.setBackgroundColor(colors.blue)
+  term.write((" "):rep((term.getSize())))
+  term.setCursorPos(2, 1)
+  term.write(titel)
+  term.setBackgroundColor(colors.black)
+  term.setCursorPos(1, 3)
+end
+
 local function auswaehlen()
   local liste, grund = herunterladen("liste.txt")
   if not liste then
@@ -49,9 +76,7 @@ local function auswaehlen()
   local namen = {}
   for name in liste:gmatch("[%w_%-]+") do namen[#namen + 1] = name end
   while true do
-    term.clear()
-    term.setCursorPos(1, 1)
-    print("Was soll dieser Computer sein?")
+    kopf("WAS SOLL DIESER COMPUTER SEIN?")
     for i, name in ipairs(namen) do print(i .. ") " .. name) end
     write("Nummer: ")
     local name = namen[tonumber(read())]
@@ -149,8 +174,7 @@ local function melden(script)
   end
 end
 
-term.clear()
-term.setCursorPos(1, 1)
+kopf("BOMBERCOMPUTER UPDATER")
 standHolen()
 print("Version: " .. stand:sub(1, 7))
 selbstAktualisieren()

@@ -88,6 +88,33 @@ local function rate(wert)
   return wert and string.format("%.0f ", wert) .. EINHEIT .. "/t" or "kein Detector"
 end
 
+-- ---------- Design, in allen BomberComputer-Scripts gleich ----------
+local DESIGN = {
+  [colors.black] = 0x12151C, [colors.gray] = 0x39414F, [colors.lightGray] = 0x96A0B0,
+  [colors.white] = 0xF2F4F8, [colors.green] = 0x3B9B68, [colors.lime] = 0x6FD49A,
+  [colors.red] = 0xB8475A, [colors.orange] = 0xE8A15A, [colors.yellow] = 0xEBCB7A,
+  [colors.blue] = 0x33557F, [colors.lightBlue] = 0x86B9EA,
+}
+local function designSetzen(ziel)
+  if not (ziel.isColor and ziel.isColor()) then return end
+  for farbe, wert in pairs(DESIGN) do ziel.setPaletteColor(farbe, wert) end
+end
+
+-- Leert den Bildschirm und schreibt die Titelleiste
+local function kopf(titel)
+  designSetzen(term)
+  term.setTextColor(colors.white)
+  term.setBackgroundColor(colors.black)
+  term.clear()
+  term.setCursorPos(1, 1)
+  term.setBackgroundColor(colors.blue)
+  term.write((" "):rep((term.getSize())))
+  term.setCursorPos(2, 1)
+  term.write(titel)
+  term.setBackgroundColor(colors.black)
+  term.setCursorPos(1, 3)
+end
+
 local function messen()
   local letzte, runden = os.clock(), 0
   while true do
@@ -112,9 +139,7 @@ local function messen()
     if runden % 10 == 0 then speichern() end
 
     if not eingabe then
-      term.clear()
-      term.setCursorPos(1, 1)
-      print("=== Speicher-Sender ===")
+      kopf("ENERGIESPEICHER")
       print("Gespeichert: " .. (w.unbekannt and "Startwert fehlt"
         or string.format("%.4g ", w.voll) .. EINHEIT))
       print("Input:  " .. rate(w.rein))
@@ -136,8 +161,7 @@ local function tasten()
     local _, zeichen = os.pullEvent("char")
     if zeichen:lower() == "s" then
       eingabe = true
-      term.clear()
-      term.setCursorPos(1, 1)
+      kopf("SPEICHERSTAND EINGEBEN")
       print("Wie viel zeigt der Energiekern an?")
       print("Beispiele: 5,2 Bio oder 5.2e12")
       print("(Tsd, Mio, Mrd, Bio, Brd, Trio)")

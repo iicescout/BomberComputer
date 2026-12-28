@@ -117,6 +117,35 @@ local function warnung(d)
   return nil
 end
 
+-- ---------- Design, in allen BomberComputer-Scripts gleich ----------
+local DESIGN = {
+  [colors.black] = 0x12151C, [colors.gray] = 0x39414F, [colors.lightGray] = 0x96A0B0,
+  [colors.white] = 0xF2F4F8, [colors.green] = 0x3B9B68, [colors.lime] = 0x6FD49A,
+  [colors.red] = 0xB8475A, [colors.orange] = 0xE8A15A, [colors.yellow] = 0xEBCB7A,
+  [colors.blue] = 0x33557F, [colors.lightBlue] = 0x86B9EA,
+}
+local function designSetzen(ziel)
+  if not (ziel.isColor and ziel.isColor()) then return end
+  for farbe, wert in pairs(DESIGN) do ziel.setPaletteColor(farbe, wert) end
+end
+
+-- Schlanker Knopf mit runden Ecken, 3 Zeilen hoch, der Rand ist ein Drittel Zeile dick
+local function pille(text, x, y, breite, inhalt, farbe, rand)
+  rand = rand or farbe
+  local rechts, innen = x + breite - 1, breite - 2
+  text(x, y, "\159", colors.black, rand)
+  text(x + 1, y, ("\143"):rep(innen), colors.black, rand)
+  text(rechts, y, "\144", rand, colors.black)
+  text(x, y + 1, "\149", rand, farbe)
+  text(x + 1, y + 1, (" "):rep(innen), colors.white, farbe)
+  text(rechts, y + 1, "\149", farbe, rand)
+  text(x, y + 2, "\130", rand, colors.black)
+  text(x + 1, y + 2, ("\131"):rep(innen), rand, colors.black)
+  text(rechts, y + 2, "\129", rand, colors.black)
+  inhalt = inhalt:sub(1, innen)
+  text(x + math.floor((breite - #inhalt) / 2), y + 1, inhalt, colors.white, farbe)
+end
+
 local function zeichnen()
   local ziel = peripheral.find("monitor")
   if ziel then
@@ -124,11 +153,12 @@ local function zeichnen()
     for stufe = 10, 1, -1 do
       ziel.setTextScale(stufe / 2)
       local b, h = ziel.getSize()
-      if b >= 32 and h >= 17 then break end
+      if b >= 32 and h >= 19 then break end
     end
   else
     ziel = term.current()
   end
+  designSetzen(ziel)
   local b, h = ziel.getSize()
   local win = window.create(ziel, 1, 1, b, h, false)
 
@@ -143,7 +173,7 @@ local function zeichnen()
     text(math.max(1, math.floor((b - #inhalt) / 2) + 1), y, inhalt, colors.white, hinter)
   end
   local function zeile(y, name, wert, farbe)
-    text(2, y, name)
+    text(2, y, name, colors.lightGray)
     text(17, y, wert, farbe)
   end
 
@@ -158,25 +188,25 @@ local function zeichnen()
     text(2, 3, "Reaktor nicht lesbar:", colors.red)
     text(2, 4, d.fehler:sub(1, b - 2), colors.orange)
   else
-    zeile(3, "Status:", d.an and "AN" or "AUS", d.an and colors.lime or colors.red)
-    zeile(4, "Temperatur:", zahl(d.temp) .. " K", hochSchlecht(d.temp, 1000, 1200))
-    zeile(5, "Schaden:", d.schaden .. "%", hochSchlecht(d.schaden, 1, 25))
+    zeile(3, "Status", d.an and "AN" or "AUS", d.an and colors.lime or colors.red)
+    zeile(4, "Temperatur", zahl(d.temp) .. " K", hochSchlecht(d.temp, 1000, 1200))
+    zeile(5, "Schaden", d.schaden .. "%", hochSchlecht(d.schaden, 1, 25))
 
-    zeile(7, "Brennrate:", zahl(d.brennrate) .. " mB/t", colors.lightBlue)
-    zeile(8, "Eingestellt:", zahl(d.eingestellt) .. " / " .. zahl(d.maxRate))
-    zeile(9, "Heizrate:", zahl(d.heizrate) .. " mB/t", colors.lightBlue)
+    zeile(7, "Brennrate", zahl(d.brennrate) .. " mB/t", colors.lightBlue)
+    zeile(8, "Eingestellt", zahl(d.eingestellt) .. " / " .. zahl(d.maxRate))
+    zeile(9, "Heizrate", zahl(d.heizrate) .. " mB/t", colors.lightBlue)
 
-    zeile(11, "Brennstoff:", prozent(d.brennstoff), tiefSchlecht(d.brennstoff, 0.2, 0.05))
-    zeile(12, "Kuehlmittel:", prozent(d.kuehlung), tiefSchlecht(d.kuehlung, 0.5, 0.2))
-    zeile(13, "Dampf:", prozent(d.heiss), hochSchlecht(d.heiss, 0.6, 0.9))
-    zeile(14, "Abfall:", prozent(d.abfall), hochSchlecht(d.abfall, 0.6, 0.9))
+    zeile(11, "Brennstoff", prozent(d.brennstoff), tiefSchlecht(d.brennstoff, 0.2, 0.05))
+    zeile(12, "Kuehlmittel", prozent(d.kuehlung), tiefSchlecht(d.kuehlung, 0.5, 0.2))
+    zeile(13, "Dampf", prozent(d.heiss), hochSchlecht(d.heiss, 0.6, 0.9))
+    zeile(14, "Abfall", prozent(d.abfall), hochSchlecht(d.abfall, 0.6, 0.9))
 
     local w = warnung(d)
     if d.notaus then
-      leiste(16, "NOTAUS: " .. d.notaus, colors.red)
-      leiste(17, "Neustart nur von Hand", colors.gray)
+      pille(text, 2, 16, b - 2, "NOTAUS: " .. d.notaus, colors.red)
+      text(math.max(1, math.floor((b - 21) / 2) + 1), 19, "Neustart nur von Hand", colors.orange)
     else
-      leiste(16, w or "Alles in Ordnung", w and colors.red or colors.green)
+      pille(text, 2, 16, b - 2, w or "Alles in Ordnung", w and colors.red or colors.green)
     end
   end
   win.setVisible(true)

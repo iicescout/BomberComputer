@@ -59,10 +59,35 @@ local function senden()
   rednet.broadcast({ typ = "status", aktiv = aktiv, online = online }, PROTOKOLL)
 end
 
-local function anzeigen()
+-- ---------- Design, in allen BomberComputer-Scripts gleich ----------
+local DESIGN = {
+  [colors.black] = 0x12151C, [colors.gray] = 0x39414F, [colors.lightGray] = 0x96A0B0,
+  [colors.white] = 0xF2F4F8, [colors.green] = 0x3B9B68, [colors.lime] = 0x6FD49A,
+  [colors.red] = 0xB8475A, [colors.orange] = 0xE8A15A, [colors.yellow] = 0xEBCB7A,
+  [colors.blue] = 0x33557F, [colors.lightBlue] = 0x86B9EA,
+}
+local function designSetzen(ziel)
+  if not (ziel.isColor and ziel.isColor()) then return end
+  for farbe, wert in pairs(DESIGN) do ziel.setPaletteColor(farbe, wert) end
+end
+
+-- Leert den Bildschirm und schreibt die Titelleiste
+local function kopf(titel)
+  designSetzen(term)
+  term.setTextColor(colors.white)
+  term.setBackgroundColor(colors.black)
   term.clear()
   term.setCursorPos(1, 1)
-  print("=== Player Detector ===")
+  term.setBackgroundColor(colors.blue)
+  term.write((" "):rep((term.getSize())))
+  term.setCursorPos(2, 1)
+  term.write(titel)
+  term.setBackgroundColor(colors.black)
+  term.setCursorPos(1, 3)
+end
+
+local function anzeigen()
+  kopf("PLAYER DETECTOR")
   print("Computer-ID: " .. os.getComputerID())
   print("Status:      " .. (aktiv and "AKTIV" or "DEAKTIVIERT"))
   print("Online:      " .. (#online > 0 and table.concat(online, ", ") or "niemand"))
