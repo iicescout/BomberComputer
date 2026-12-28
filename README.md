@@ -30,6 +30,13 @@ Zum Wechseln: `delete updater_wahl` und `reboot`.
 Eigene Einstellungen bleiben auf dem Computer und werden von Updates nicht überschrieben:
 `farmen_config` (Farmen und Relays) und `detector_spieler` (Spielernamen).
 
+## Übersicht in der Infozentrale
+
+Jeder Computer mit Updater und Modem meldet sich von selbst bei der `info_zentrale`.
+Unter „Seiten“ zeigt sie jedes Script aus `liste.txt`: grün = an, rot mit grünem Rand = aus, rot = fehlt.
+Ein Computer mit Kabel- und Funkmodem reicht die Meldungen zwischen beiden Netzen weiter.
+Veraltete Computer lassen sich dort neu starten, der Reaktor-Computer nur von Hand.
+
 ## Musik nur, wenn jemand da ist
 
 Einen Player Detector (Advanced Peripherals) per Wired Modem an den Musik-Computer anschließen

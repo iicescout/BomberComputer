@@ -97,6 +97,58 @@ local function selbstAktualisieren()
   end
 end
 
+-- ---------- Meldung an die Infozentrale ----------
+local FUNK = "bombernetz"
+
+-- Pruefsumme (Adler-32), daran erkennt die Infozentrale veraltete Scripts
+local function pruefsumme(inhalt)
+  local a, b = 1, 0
+  for i = 1, #inhalt do
+    a = (a + inhalt:byte(i)) % 65521
+    b = (b + a) % 65521
+  end
+  return b * 65536 + a
+end
+
+-- Oeffnet alle Modems. true = dieser Computer verbindet Kabel und Funk
+local function modemsOeffnen()
+  local kabel, funk = false, false
+  for _, modem in ipairs({ peripheral.find("modem") }) do
+    rednet.open(peripheral.getName(modem))
+    if modem.isWireless() then funk = true else kabel = true end
+  end
+  return kabel and funk
+end
+
+-- Laeuft neben dem Script her, solange es laeuft
+local function melden(script)
+  local summe = pruefsumme(lesen(script .. ".lua") or "")
+  local gesehen = {}  -- damit weitergereichte Nachrichten nicht im Kreis laufen
+  local bruecke, timer = false, os.startTimer(0)
+  while true do
+    local event, a, n, protokoll = os.pullEvent()
+    if event == "timer" and a == timer then
+      bruecke = modemsOeffnen()
+      if rednet.isOpen() then
+        rednet.broadcast({ typ = "status", id = os.getComputerID(), nr = os.epoch("utc"), script = script,
+          name = os.getComputerLabel(), summe = summe }, FUNK)
+      end
+      timer = os.startTimer(5)
+    elseif event == "rednet_message" and protokoll == FUNK and type(n) == "table"
+       and type(n.id) == "number" and type(n.nr) == "number" and n.id ~= os.getComputerID() then
+      local schluessel = tostring(n.typ) .. n.id
+      if n.nr > (gesehen[schluessel] or 0) then
+        gesehen[schluessel] = n.nr
+        if bruecke then rednet.broadcast(n, FUNK) end  -- vom Kabel zum Funk und umgekehrt
+        if n.typ == "neustart" and type(n.ziele) == "table" and n.ziele[os.getComputerID()]
+           and script ~= "fissionreactor_mekansim" then  -- die Notabschaltung darf nicht ausfallen
+          os.reboot()
+        end
+      end
+    end
+  end
+end
+
 term.clear()
 term.setCursorPos(1, 1)
 standHolen()
@@ -106,6 +158,7 @@ local name = lesen(WAHL_DATEI) or auswaehlen()
 if name then
   aktualisieren(name)
   sleep(1)
-  if fs.exists(name .. ".lua") then shell.run(name .. ".lua")
+  if fs.exists(name .. ".lua") then
+    parallel.waitForAny(function() shell.run(name .. ".lua") end, function() melden(name) end)
   else print("Script nicht vorhanden: " .. name) end
 end
