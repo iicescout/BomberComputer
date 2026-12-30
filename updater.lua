@@ -55,8 +55,8 @@ if not gleich and shell.getRunningProgram() == "startup.lua" then
   end
 end
 
--- Ohne Passwort gilt jede Nachricht als echt. Mit Passwort laedt der Kern die richtige Pruefung
-local passwort = lesen("bomber_passwort")
+-- Ohne Netzwerk-Adresse gilt jede Nachricht als echt. Mit Adresse laedt der Kern die richtige Pruefung
+local passwort = lesen("bomber_adresse") or lesen("bomber_passwort")  -- Passwort = von frueher
 _G.bomber = {
   unterschreiben = function(n) return n end,
   pruefen = function() return passwort == nil or passwort == "", "falsch" end,

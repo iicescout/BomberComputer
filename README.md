@@ -15,6 +15,7 @@ Zum Wechseln: `delete updater_wahl` und `reboot`.
 
 | Script | Aufgabe |
 |---|---|
+| `bomber_os` | Haupt-Computer: verwaltet alle anderen |
 | `tanzboden` | Tanzboden, der auf die Musik reagiert |
 | `musik_haupt` | Musik-Player mit Visualizern und Boxen-Auswahl |
 | `musik_speicher` | Zusatzcomputer, der Musikdateien für den Player bereithält |
@@ -32,22 +33,31 @@ Zum Wechseln: `delete updater_wahl` und `reboot`.
 Eigene Einstellungen bleiben auf dem Computer und werden von Updates nicht überschrieben:
 `farmen_config` (Farmen und Relays) und `detector_spieler` (Spielernamen).
 
-## BomberOS (freiwillig)
+## BomberOS: ein Haupt-Computer für alles
 
-Beim Start des Updaters `O` drücken, noch einmal `O` schaltet es wieder aus. Der Computer bekommt einen
-Desktop mit Taskleiste und kann mehrere Scripts gleichzeitig ausführen, zum Beispiel `farm_haupt` und
-`player_detector`. Unter „Programme“ lassen sich Scripts installieren und Monitore zuteilen.
-`F1` zeigt den Desktop, `F2` das nächste Programm. Die beiden Reaktor-Scripts laufen immer ohne BomberOS.
+**Haupt-Computer:** beim ersten Start `bomber_os` wählen und den eigenen Spielernamen genau wie in Minecraft
+eingeben. Er wird am Player Detector oder bei Mojang geprüft (dafür wird der Name an api.mojang.com gesendet).
+Daraus entsteht die Netzwerk-Adresse, zum Beispiel `DeinName.4821.903.7716`.
+
+**Jeder andere Computer:** beim Start des Updaters `A` drücken und diese Adresse eingeben. Neben seinem Script
+läuft dort dann die kleine Version von BomberOS (`O` schaltet sie aus und ein).
+
+Unter „Netzwerk“ kann der Haupt-Computer alle anderen umbenennen, sortieren, neu starten, ein anderes Script
+starten lassen und ihren Bildschirm öffnen. Umgekehrt öffnet die kleine Version mit „Hauptsystem“ den Haupt-Computer.
+Ein angeschlossener Monitor (ab 4x3) zeigt BomberOS und lässt sich ganz per Berührung bedienen.
+`F1` zeigt den Desktop, `F2` das nächste Programm. Ohne Adresse läuft jedes Script wie bisher allein.
+Die beiden Reaktor-Scripts laufen immer ohne BomberOS, lassen sich aber umbenennen.
 
 ## Ausfallsicherheit
 
 Stürzt ein Script ab, startet der Updater es nach 3 Sekunden neu. Stürzt eine neue Version gleich nach
 dem Update ab, kehrt er zur vorherigen zurück.
 
-## Passwort für Funkbefehle (freiwillig)
+## Wie sicher ist die Adresse?
 
-Beim Start des Updaters `P` drücken und auf allen Computern dasselbe Passwort eingeben.
-Danach nehmen sie Befehle wie Neustart oder Schildänderung nur noch voneinander an.
+Die Adresse ist zugleich der Schlüssel: Computer unterschreiben damit ihre Nachrichten, gesendet wird sie nie.
+Wer sie kennt, kann alles steuern, also nicht weitergeben. Der Inhalt der Funknachrichten ist nicht verschlüsselt,
+andere Spieler können ihn mithören, aber nichts befehlen.
 
 ## Übersicht in der Infozentrale
 

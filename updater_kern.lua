@@ -2,6 +2,10 @@
 -- stand = Versionsnummer, gleich = true, wenn sich seit dem letzten Start nichts geaendert hat
 local stand, gleich, lesen, schreiben, herunterladen = ...
 local WAHL_DATEI = "updater_wahl"
+local HAUPT_OS = "bomber_os"  -- als Script gewaehlt: Haupt-Computer
+local OS_AN = "os_an"         -- da, wenn neben dem Script die kleine Version von BomberOS laeuft
+-- Bei den Reaktoren darf nichts dazwischenkommen, sie laufen immer allein
+local NUR_ALLEIN = { fissionreactor_mekansim = true, fusionreactor_mekanism = true }
 
 -- ---------- Design, in allen BomberComputer-Scripts gleich ----------
 local DESIGN = {
@@ -40,7 +44,7 @@ local function auswaehlen()
   for name in liste:gmatch("[%w_%-]+") do namen[#namen + 1] = name end
   while true do
     kopf("WAS SOLL DIESER COMPUTER SEIN?")
-    for i, name in ipairs(namen) do print(i .. ") " .. name) end
+    for i, name in ipairs(namen) do print(i .. ") " .. name .. (name == HAUPT_OS and " (Haupt-Computer)" or "")) end
     write("Nummer: ")
     local name = namen[tonumber(read())]
     if name then
@@ -50,15 +54,18 @@ local function auswaehlen()
   end
 end
 
--- ---------- Passwort: schuetzt Funkbefehle vor anderen Spielern ----------
-local PASSWORT_DATEI = "bomber_passwort"
-local passwort = lesen(PASSWORT_DATEI)
-if passwort == "" then passwort = nil end
-
+-- ---------- Netzwerk-Adresse: Name.Zahl.Zahl.Zahl, erstellt der Haupt-Computer mit BomberOS ----------
+-- Sie ist zugleich der Schluessel: damit unterschreibt jeder Computer, gesendet wird sie nie
+local ADRESSE_DATEI, PASSWORT_DATEI = "bomber_adresse", "bomber_passwort"
+local adresse = lesen(ADRESSE_DATEI)
+-- Ein Passwort von frueher gilt weiter, bis die Adresse eingetragen ist
+local schluessel = adresse or lesen(PASSWORT_DATEI)
+if schluessel == "" then schluessel = nil end
+local spieler = adresse and adresse:match("^([%w_]+)%.")
 local schutzCode
 
 local function schutzLaden()
-  if not passwort then return end
+  if not schluessel then return end
   local datei = "bomber_schutz.lua"
   local alt = lesen(datei)
   local inhalt = gleich and alt or herunterladen(datei)
@@ -68,31 +75,47 @@ local function schutzLaden()
     return
   end
   schutzCode = load(inhalt, "@" .. datei, "t", _ENV)
-  _G.bomber = schutzCode(passwort)
+  _G.bomber = schutzCode(schluessel)
   -- Fuer Starts ohne Internet aufheben, wenn genug Platz ist
   if inhalt ~= alt and #inhalt - #(alt or "") + 1000 < fs.getFreeSpace("/") then schreiben(datei, inhalt) end
 end
 
-local function passwortSetzen()
-  kopf("PASSWORT")
-  print("Muss auf allen Computern gleich sein.")
-  print("Leer lassen = Schutz ausschalten.")
+-- Fragt nach der Adresse und startet neu. Leer: nil
+local function adresseFragen()
+  while true do
+    write("Adresse: ")
+    local text = (read() or ""):gsub("%s", "")
+    if text == "" then return end
+    if text:find("^[%w_]+%.%d+%.%d+%.%d+$") then
+      schreiben(ADRESSE_DATEI, text)
+      if fs.exists(PASSWORT_DATEI) then fs.delete(PASSWORT_DATEI) end
+      local script = lesen(WAHL_DATEI)
+      -- Im Netzwerk laeuft die kleine Version, damit der Haupt-Computer alles verwalten kann
+      if script ~= HAUPT_OS and not NUR_ALLEIN[script] then schreiben(OS_AN, "ja") end
+      os.reboot()
+      return true
+    end
+    print("So sieht sie aus: Name.12.34.56")
+  end
+end
+
+local function adresseAendern()
+  kopf("NETZWERK-ADRESSE")
+  print("Steht am Haupt-Computer unter Settings.")
+  print("Gross und klein genau so schreiben.")
+  print("Leer lassen = ohne Netzwerk, dann gilt")
+  print("jeder Funkbefehl als echt.")
   print("")
-  -- Erst warten, bis P losgelassen ist, sonst landen weitere "p" im Passwort
+  -- Erst warten, bis A losgelassen ist, sonst landen weitere "a" in der Eingabe
   local timer = os.startTimer(2)
   repeat
     local event, a = os.pullEvent()
   until event == "key_up" or event == "timer" and a == timer
-  while true do
-    write("Passwort: ")
-    local eins = read("*")
-    write("Noch einmal: ")
-    if read("*") == eins then
-      schreiben(PASSWORT_DATEI, eins)
-      os.reboot()
-      return
+  if not adresseFragen() then
+    for _, datei in ipairs({ ADRESSE_DATEI, PASSWORT_DATEI }) do
+      if fs.exists(datei) then fs.delete(datei) end
     end
-    print("Das war nicht gleich, bitte neu:")
+    os.reboot()
   end
 end
 
@@ -163,10 +186,7 @@ local function aktualisieren(name)
   return true
 end
 
--- ---------- BomberOS (freiwillig): Desktop und mehrere Programme auf einem Computer ----------
-local OS_AN = "os_an"
--- Bei den Reaktoren darf nichts dazwischenkommen, sie laufen immer allein
-local NUR_ALLEIN = { fissionreactor_mekansim = true, fusionreactor_mekanism = true }
+-- ---------- BomberOS: gross auf dem Haupt-Computer, klein neben jedem anderen Script ----------
 local kontext  -- gemeinsame Daten mit BomberOS, nil = laeuft ohne
 
 -- Holt eine Datei, ohne Internet oder ohne Neues die gespeicherte. Zweiter Wert: auf dem neuesten Stand
@@ -181,17 +201,31 @@ local function besorgen(datei)
   return neu, true
 end
 
+-- Fortlaufende Nummer fuer Nachrichten, daran erkennt man schon weitergereichte
+local letzteNummer = 0
+local function nummer()
+  letzteNummer = math.max(letzteNummer + 1, os.epoch("utc"))
+  return letzteNummer
+end
+
+-- haupt = Script, neben dem die kleine Version laeuft. nil = Haupt-Computer
 local function osLaden(haupt)
-  local text, aktuell = besorgen("bomber_os.lua")
+  local text, aktuell = lesen("bomber_os.lua"), true
+  if haupt then text, aktuell = besorgen("bomber_os.lua") end
   local start = text and load(text, "@bomber_os.lua", "t", _ENV)
   if not start then
     print("BomberOS nicht ladbar, starte ohne.")
     return
   end
-  kontext = { haupt = haupt, stand = stand, osText = text, text = {}, extra = {}, passwort = passwort ~= nil,
+  kontext = { haupt = haupt, stand = stand, osText = text, text = {}, extra = {}, adresse = adresse, geschuetzt = schutzCode ~= nil,
+    spieler = spieler, nummer = nummer,
     lesen = lesen, schreiben = schreiben, herunterladen = herunterladen, pruefsumme = pruefsumme,
     -- Eigene Pruefung je Programm, sonst gilt dieselbe Nachricht beim zweiten als wiederholt
-    schutz = function() return schutzCode and schutzCode(passwort) or bomber end }
+    schutz = function()
+      local neu = schutzCode and schutzCode(schluessel) or bomber
+      neu.spieler = spieler
+      return neu
+    end }
   local cfg = textutils.unserialize(lesen("os_apps") or "")
   for name in pairs(type(cfg) == "table" and type(cfg.apps) == "table" and cfg.apps or {}) do
     local inhalt, neu = besorgen(name .. ".lua")
@@ -216,6 +250,23 @@ local function modemsOeffnen()
   return kabel and funk
 end
 
+-- Befehle vom Haupt-Computer, gelten nur mit derselben Adresse. true = Status gleich neu senden
+local function verwalten(n, script)
+  if not schutzCode or not bomber.pruefen(n) then return end
+  if n.befehl == "name" and type(n.wert) == "string" and n.wert:find("%S") then
+    os.setComputerLabel(n.wert:gsub("[^\32-\126]", ""):sub(1, 30))
+    return true
+  elseif NUR_ALLEIN[script] or script == HAUPT_OS then
+    return
+  elseif n.befehl == "os" then
+    if n.wert then schreiben(OS_AN, "ja") elseif fs.exists(OS_AN) then fs.delete(OS_AN) end
+    os.reboot()
+  elseif n.befehl == "script" and type(n.wert) == "string" and n.wert:find("^[%w_%-]+$") then
+    schreiben(WAHL_DATEI, n.wert)
+    os.reboot()
+  end
+end
+
 -- Laeuft neben dem Script her, solange es laeuft
 local function melden(script)
   local summe = pruefsumme(lesen(script .. ".lua") or "")
@@ -226,10 +277,11 @@ local function melden(script)
     if event == "timer" and a == timer then
       bruecke = modemsOeffnen()
       if kontext and not kontext.hauptAus then
-        kontext.senden(bomber.unterschreiben({ typ = "status", id = os.getComputerID(), nr = os.epoch("utc"),
-          script = script, name = os.getComputerLabel(), summe = summe, extra = kontext.extra }))
+        kontext.senden(bomber.unterschreiben({ typ = "status", id = os.getComputerID(), nr = nummer(),
+          script = script, name = os.getComputerLabel(), summe = summe, extra = kontext.extra,
+          os = kontext.haupt and "klein" or "gross" }))
       elseif not kontext and rednet.isOpen() then
-        rednet.broadcast(bomber.unterschreiben({ typ = "status", id = os.getComputerID(), nr = os.epoch("utc"),
+        rednet.broadcast(bomber.unterschreiben({ typ = "status", id = os.getComputerID(), nr = nummer(),
           script = script, name = os.getComputerLabel(), summe = summe }), FUNK)
       end
       runden = runden + 1
@@ -244,6 +296,9 @@ local function melden(script)
         if n.typ == "neustart" and type(n.ziele) == "table" and n.ziele[os.getComputerID()]
            and script ~= "fissionreactor_mekansim" and bomber.pruefen(n) then  -- die Notabschaltung darf nicht ausfallen
           os.reboot()
+        elseif n.typ == "verwalten" and n.ziel == os.getComputerID() and verwalten(n, script) then
+          os.cancelTimer(timer)
+          timer = os.startTimer(0)
         end
       end
     end
@@ -253,19 +308,32 @@ end
 kopf("BOMBERCOMPUTER UPDATER")
 print("Version: " .. stand:sub(1, 7))
 schutzLaden()
-local name = lesen(WAHL_DATEI) or auswaehlen()
+bomber.spieler = spieler
+local name = lesen(WAHL_DATEI)
+if not name then
+  name = auswaehlen()
+  if name and name ~= HAUPT_OS and not schluessel then
+    print("Adresse vom Haupt-Computer eingeben.")
+    print("Leer lassen = laeuft allein, ohne Netzwerk.")
+    adresseFragen()
+  end
+end
 if name then
   -- Den Stand mit Namen merken, damit ein anderes Script wieder geladen wird
   if aktualisieren(name) and stand ~= "main" then schreiben("updater_stand", stand .. " " .. name) end
   print("")
-  if bomber.kennung then print("Passwort-Kennung: " .. bomber.kennung .. " (muss ueberall gleich sein)") end
-  print("P = Passwort " .. (passwort and "aendern" or "setzen"))
-  local darf, gedrueckt = not NUR_ALLEIN[name], false
+  if bomber.kennung then print("Kennung der Adresse: " .. bomber.kennung .. " (muss ueberall gleich sein)") end
+  print("A = Adresse " .. (adresse and "aendern" or "eingeben") .. ", W = anderes Script")
+  local darf, gedrueckt = not NUR_ALLEIN[name] and name ~= HAUPT_OS, false
   if darf then print("O = BomberOS " .. (fs.exists(OS_AN) and "ausschalten" or "einschalten")) end
   local timer = os.startTimer(1.5)
   repeat
     local event, a = os.pullEvent()
-    if event == "char" and a:lower() == "p" then passwortSetzen() end
+    if event == "char" and a:lower() == "a" then adresseAendern() end
+    if event == "char" and a:lower() == "w" then
+      fs.delete(WAHL_DATEI)
+      os.reboot()
+    end
     if event == "char" and a:lower() == "o" and darf and not gedrueckt then
       gedrueckt = true  -- nur einmal, auch wenn die Taste gehalten wird
       if fs.exists(OS_AN) then fs.delete(OS_AN) else schreiben(OS_AN, "ja") end
@@ -280,15 +348,16 @@ if name then
     while true do
       local ok, beendet, start = true, false, os.clock()
       -- Der Waechter fuer Strg+T steht vorn, damit er das Beenden vor dem Script bemerkt
+      if name == HAUPT_OS then osStart = osLaden() end  -- bei jedem Versuch neu, vielleicht ist die alte Version zurueck
       if osStart then
         kontext.melden = melden
         local lief, antwort = pcall(osStart, kontext)
         if lief then
           ok = antwort ~= "absturz"
         else
-          -- BomberOS selbst ist kaputt: das Hauptprogramm laeuft trotzdem weiter
+          -- BomberOS selbst ist kaputt: ein Script daneben laeuft trotzdem weiter
           term.redirect(bildschirm)
-          kopf("BOMBEROS ABGESTUERZT, WEITER OHNE")
+          kopf("BOMBEROS IST ABGESTUERZT")
           print(antwort)
           osStart, kontext, ok = nil, nil, false
         end

@@ -13,7 +13,7 @@ local function bridge()
   return peripheral.find("meBridge") or peripheral.find("me_bridge")
 end
 
--- Schutz durch das gemeinsame Passwort. "bomber" kommt vom Updater, ohne Passwort gilt alles als echt
+-- Schutz durch die Netzwerk-Adresse. "bomber" kommt vom Updater, ohne Adresse gilt alles als echt
 local function signiert(n) return bomber and bomber.unterschreiben(n) or n end
 
 -- ---------- Namen ----------

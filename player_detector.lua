@@ -6,7 +6,12 @@ local SEITE   = "back"          -- Redstone an, solange ein Spieler online ist
 -- Die Spielernamen stehen nur auf diesem Computer, nicht im Script.
 -- Neu eingeben: delete detector_spieler und reboot
 local NAMEN_DATEI = "detector_spieler"
-if not fs.exists(NAMEN_DATEI) then
+if not fs.exists(NAMEN_DATEI) and bomber and bomber.spieler then
+  -- Der Name steckt schon in der Netzwerk-Adresse
+  local f = fs.open(NAMEN_DATEI, "w")
+  f.write(bomber.spieler)
+  f.close()
+elseif not fs.exists(NAMEN_DATEI) then
   print("Welche Spieler sollen erkannt werden?")
   print("Genau wie in Minecraft, mehrere mit Komma:")
   local eingabe
@@ -42,7 +47,7 @@ end
 
 local online = {}
 
--- Schutz durch das gemeinsame Passwort. "bomber" kommt vom Updater, ohne Passwort gilt alles als echt
+-- Schutz durch die Netzwerk-Adresse. "bomber" kommt vom Updater, ohne Adresse gilt alles als echt
 local function signiert(n) return bomber and bomber.unterschreiben(n) or n end
 local function echt(n) return not bomber or (bomber.pruefen(n)) end
 

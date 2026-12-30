@@ -1,3 +1,11 @@
+30.12.2026 07:02 Uhr  BomberOS 2.0 Haupt-Computer
+- Neues Script bomber_os: ein Computer verwaltet alle anderen
+- Bedienung komplett am Monitor, mit Bildschirm-Tastatur
+- Netzwerk-Adresse aus dem Spielernamen ersetzt das Passwort
+- Computer umbenennen, neu starten und ihren Bildschirm oeffnen
+- Andere Computer: kleine Version, Adresse beim Start mit A eingeben
+- Programme in der Taskleiste mit x schliessen
+
 30.12.2026 06:26 Uhr  BomberOS ist da
 - Desktop, Taskleiste und mehrere Programme auf einem Computer
 - Einschalten: beim Start des Updaters O druecken

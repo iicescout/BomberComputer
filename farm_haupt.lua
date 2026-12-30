@@ -45,7 +45,7 @@ local meldung, meldungBis = "", 0
 local eingabe = nil       -- "neu" oder "bearbeiten", solange am Computer etwas eingetragen wird
 local amComputer = false  -- true, waehrend der Computer-Bildschirm gezeichnet wird
 
--- Schutz durch das gemeinsame Passwort. "bomber" kommt vom Updater, ohne Passwort gilt alles als echt
+-- Schutz durch die Netzwerk-Adresse. "bomber" kommt vom Updater, ohne Adresse gilt alles als echt
 local function signiert(n) return bomber and bomber.unterschreiben(n) or n end
 local function echt(n) return not bomber or (bomber.pruefen(n)) end
 

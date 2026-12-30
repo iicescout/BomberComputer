@@ -10,7 +10,7 @@ local TIMEOUT = 3
 local REAKTOR_TIMEOUT = 6
 local PROJEKT = "iicescout/BomberComputer"
 -- Diese Scripts erscheinen nicht unter "Seiten", updaten geht trotzdem
-local AUSGEBLENDET = { schild_monitor = true, player_detector = true, fusionreactor_mekanism = true }
+local AUSGEBLENDET = { bomber_os = true, schild_monitor = true, player_detector = true, fusionreactor_mekanism = true }
 
 peripheral.find("modem", rednet.open)
 if not rednet.isOpen() then error("Kein Modem gefunden!", 0) end
@@ -103,7 +103,7 @@ local function reaktorZeile()
   return name, "n.i.o", colors.red
 end
 
--- Schutz durch das gemeinsame Passwort. "bomber" kommt vom Updater, ohne Passwort gilt alles als echt
+-- Schutz durch die Netzwerk-Adresse. "bomber" kommt vom Updater, ohne Adresse gilt alles als echt
 local function signiert(n) return bomber and bomber.unterschreiben(n) or n end
 local function echt(n) return not bomber or (bomber.pruefen(n)) end
 
@@ -741,7 +741,7 @@ local function empfangen()
       if n.typ == "status" then
         local ok, grund = true, nil
         if bomber then ok, grund = bomber.pruefen(n) end
-        n.fremd = not ok and (n.sig and "Falsches PW" or "Kein PW") or nil
+        n.fremd = not ok and (n.sig and "Falsche IP" or "Keine IP") or nil
         if grund ~= "doppelt" then computerMerken(n) end
       end
     elseif protokoll ~= PROTOKOLL then

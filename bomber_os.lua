@@ -1,11 +1,14 @@
 -- BOMBER OS: Desktop, Taskleiste und mehrere Programme gleichzeitig auf einem Computer
--- Wird vom Updater geladen, wenn beim Start O gedrueckt wurde. Einstellungen: Datei "os_apps"
--- k kommt vom Kern: haupt, stand, text, extra, lesen, schreiben, herunterladen, melden, schutz
+-- Gross: als Script "bomber_os" gewaehlt, der Haupt-Computer. Er verwaltet alle anderen
+-- Klein: laeuft neben einem anderen Script und laesst sich vom Haupt-Computer aus bedienen
+-- Einstellungen stehen in "os_apps". k kommt vom Kern: haupt (nil = gross), stand, text, extra, adresse ...
 local k = ...
-local VERSION = "1.0"
+local VERSION = "2.0"
+local GROSS = k.haupt == nil
 local PROJEKT = "iicescout/BomberComputer"
 local CFG_DATEI, AN_DATEI, FUNK = "os_apps", "os_an", "bombernetz"
 local ICH = os.getComputerID()
+local WIR = "bomberos"  -- so heisst BomberOS selbst, wenn ihm ein Monitor gehoert
 
 -- ---------- Design ----------
 local DESIGN = {
@@ -60,13 +63,16 @@ local INFO = {
   player_detector = { "Detector", "person", colors.cyan, "Meldet, ob ein Spieler da ist" },
   lager_ae2 = { "Lager", "kiste", colors.green, "AE2-Lager mit Nachschub" },
 }
+-- Diese zeigen sich nur auf einem Monitor. Ohne Monitor bekommen sie ihr Fenster als Monitor vorgesetzt
+local BRAUCHT_MONITOR = { info_zentrale = true, musik_haupt = true }
 -- Sicherheit geht vor: diese Scripts laufen nur allein, ohne BomberOS
 local NUR_ALLEIN = { fissionreactor_mekansim = true, fusionreactor_mekanism = true }
 
 local function infoVon(name) return INFO[name] or { name, "info", colors.blue, "Script aus dem Projekt" } end
 
 -- ---------- Einstellungen ----------
--- apps = zusaetzliche Programme, monitor = Monitor -> Programm (sonst gehoert er dem Hauptprogramm)
+-- apps = zusaetzliche Programme, monitor = Monitor -> Programm
+-- Ohne Eintrag gehoert ein Monitor dem Hauptprogramm, beim Haupt-Computer BomberOS
 local cfg = { apps = {}, monitor = {}, farbe = 1, start = "desktop", auto = false }
 do
   local alt = textutils.unserialize(k.lesen(CFG_DATEI) or "")
@@ -76,14 +82,19 @@ do
     end
   end
   if not FARBEN[cfg.farbe] then cfg.farbe = 1 end
-  cfg.apps[k.haupt] = nil
+  if k.haupt then cfg.apps[k.haupt] = nil end
 end
 local function sichern() k.schreiben(CFG_DATEI, textutils.serialize(cfg)) end
 local function akzent() return FARBEN[cfg.farbe][2] end
 
 -- ---------- Programme verwalten ----------
-local bild = term.current()
+local terminal = term.current()
+local bild = terminal                 -- worauf BomberOS gerade zeichnet
 local breite, hoehe = bild.getSize()
+local anzeige = "terminal"            -- "terminal", "fern" oder der Name eines Monitors
+local gegenstelle                     -- wer uns gerade fernsteuert
+local tastatur, gross = false, false  -- Bildschirm-Tastatur offen, Grossbuchstaben
+local TASTATUR_HOCH = 5
 local apps = {}        -- alle Programme in der Reihenfolge der Taskleiste
 local vorn             -- das Programm, das man gerade sieht
 local auftraege = {}   -- wird nach jedem Ereignis ausgefuehrt, nie mitten in einem Programm
@@ -93,7 +104,7 @@ local update = false
 local leisteAlt = true      -- Taskleiste neu zeichnen
 
 local function tun(aktion) auftraege[#auftraege + 1] = aktion end
-local function melden(text) hinweis, hinweisBis, leisteAlt = text, os.clock() + 6, true end
+local function melden(text) hinweis, hinweisBis, leisteAlt = text, os.clock() + 4, true end
 
 local function finden(id)
   for i, app in ipairs(apps) do
@@ -101,14 +112,34 @@ local function finden(id)
   end
 end
 
-local function monitorErlaubt(app, name)
-  local besitzer = cfg.monitor[name]
-  return (besitzer and cfg.apps[besitzer] and besitzer or k.haupt) == app.id
+local function besitzerVon(name)
+  local wer = cfg.monitor[name]
+  return wer and (wer == WIR or cfg.apps[wer]) and wer or k.haupt or WIR
 end
+local function monitorErlaubt(app, name) return besitzerVon(name) == app.id end
+
+local function monitore()
+  local namen = {}
+  for _, name in ipairs(peripheral.getNames()) do
+    if peripheral.getType(name) == "monitor" then namen[#namen + 1] = name end
+  end
+  return namen
+end
+
+local function eigenerMonitor(app)
+  for _, name in ipairs(monitore()) do
+    if monitorErlaubt(app, name) then return name end
+  end
+end
+
+-- Programme ohne Monitor sehen ihr eigenes Fenster als Monitor
+local function braucht(app) return BRAUCHT_MONITOR[app.id] and not eigenerMonitor(app) end
 
 -- Jedes Script bekommt seine eigenen Monitore. Funk hoeren auch die anderen Programme auf diesem Computer
 local function umgebung(app)
   local p, r = {}, {}
+  local ersatz = setmetatable({ setTextScale = function() end, getTextScale = function() return 1 end },
+    { __index = app.win })
   local function erlaubt(name)
     return peripheral.getType(name) ~= "monitor" or monitorErlaubt(app, name)
   end
@@ -117,14 +148,25 @@ local function umgebung(app)
     for _, name in ipairs(peripheral.getNames()) do
       if erlaubt(name) then namen[#namen + 1] = name end
     end
+    if braucht(app) then namen[#namen + 1] = "fenster" end
     return namen
   end
-  function p.isPresent(name) return peripheral.isPresent(name) and erlaubt(name) end
+  function p.getName(geraet) return geraet == ersatz and "fenster" or peripheral.getName(geraet) end
+  function p.getType(name)
+    if name == ersatz or name == "fenster" then return "monitor" end
+    return peripheral.getType(name)
+  end
+  function p.isPresent(name) return name == "fenster" or peripheral.isPresent(name) and erlaubt(name) end
   function p.wrap(name)
+    if name == "fenster" then return ersatz end
     if erlaubt(name) then return peripheral.wrap(name) end
   end
   function p.find(typ, filter)
     if typ ~= "monitor" then return peripheral.find(typ, filter) end
+    if braucht(app) then
+      if not filter or filter("fenster", ersatz) then return ersatz end
+      return
+    end
     return peripheral.find(typ, function(name, geraet)
       return erlaubt(name) and (not filter or filter(name, geraet))
     end)
@@ -143,6 +185,9 @@ local function nachVorn(app)
   if vorn and vorn.win then vorn.win.setVisible(false) end
   vorn = app
   app.win.setVisible(true)
+  if BRAUCHT_MONITOR[app.id] and not braucht(app) then
+    melden(app.titel .. " ist auf " .. eigenerMonitor(app) .. " zu sehen")
+  end
 end
 
 local function extraMelden()  -- steht im Status fuer die Infozentrale
@@ -158,6 +203,7 @@ local function extraMelden()  -- steht im Status fuer die Infozentrale
 end
 
 local function entfernen(app)
+  if app.zu then app.zu() end
   local _, i = finden(app.id)
   if i then table.remove(apps, i) end
   app.co = nil
@@ -213,11 +259,15 @@ local function weiter(app, event, ...)
   else app.filter = antwort end
 end
 
+local function appHoehe() return hoehe - 1 - (tastatur and TASTATUR_HOCH or 0) end
+
 local function starten(app)
   local sichtbar = vorn == app
   if app.win then app.win.setVisible(false) end
-  app.win = window.create(bild, 1, 1, breite, hoehe - 1, sichtbar)
+  app.win = window.create(bild, 1, 1, breite, appHoehe(), sichtbar)
   app.term, app.filter, app.fehler, app.wieder = app.win, nil, nil, nil
+  -- Was so ein Programm sonst am Computer anzeigt, wuerde seinen Monitor im Fenster uebermalen
+  if braucht(app) then app.term = window.create(bild, 1, 1, breite, appHoehe(), false) end
   app.seit = os.clock()
   local lauf = app.lauf
   app.co = coroutine.create(function() lauf(app) end)
@@ -251,13 +301,106 @@ local function monitorLeeren(name)
 end
 
 local function beenden(app)
-  app.co, app.wieder = nil, nil
+  app.co, app.wieder, app.fehler, app.warnung = nil, nil, nil, nil
   if app.art == "system" then return entfernen(app) end
-  for _, name in ipairs(peripheral.getNames()) do
-    if peripheral.getType(name) == "monitor" and monitorErlaubt(app, name) then monitorLeeren(name) end
+  for _, name in ipairs(monitore()) do
+    if monitorErlaubt(app, name) then monitorLeeren(name) end
   end
   if vorn == app then nachVorn((finden("desktop"))) end
   extraMelden()
+end
+
+-- ---------- Bildschirm: Terminal, Monitor oder Fernzugriff ----------
+-- Bedient wird immer nur einer, die anderen zeigen einen Hinweis. Antippen holt BomberOS dorthin
+local lokalBis = 0  -- so lange bleibt es am Terminal, obwohl ein Monitor da ist
+
+local function palette(ziel)
+  if not (ziel.isColor and ziel.isColor()) then return end
+  for farbe, wert in pairs(DESIGN) do ziel.setPaletteColor(farbe, wert) end
+end
+
+local function hinweisZeigen(ziel)
+  palette(ziel)
+  ziel.setBackgroundColor(colors.black)
+  ziel.clear()
+  ziel.setCursorBlink(false)
+  local b, h = ziel.getSize()
+  local wo = anzeige == "fern" and "Wird ferngesteuert" or anzeige == "terminal" and "BomberOS ist am Computer"
+    or "BomberOS ist am Monitor"
+  for i, text in ipairs({ wo, "Tippen = hier bedienen" }) do
+    ziel.setTextColor(i == 1 and colors.white or colors.lightGray)
+    ziel.setCursorPos(math.max(1, math.floor((b - #text) / 2) + 1), math.floor(h / 2) + i - 1)
+    ziel.write(text)
+  end
+end
+
+-- Der groesste Monitor, der BomberOS gehoert
+local function osMonitor()
+  local bester, flaeche = nil, 0
+  for _, name in ipairs(monitore()) do
+    if besitzerVon(name) == WIR then
+      local mon = peripheral.wrap(name)
+      local b, h = mon.getSize()
+      local skala = mon.getTextScale and mon.getTextScale() or 1
+      if b and b * h * skala * skala > flaeche then bester, flaeche = name, b * h * skala * skala end
+    end
+  end
+  return bester
+end
+
+local function anpassen()  -- alle Fenster auf die Groesse des Bildschirms bringen
+  breite, hoehe = bild.getSize()
+  for _, app in ipairs(apps) do
+    if app.win then app.win.reposition(1, 1, breite, appHoehe(), bild) end
+  end
+  if vorn and vorn.win then vorn.win.redraw() end
+  leisteAlt = true
+  os.queueEvent("bomber_groesse")
+end
+
+local function tastaturSetzen(an)
+  if tastatur == an then return end
+  tastatur, gross = an, false
+  anpassen()
+end
+
+local function anzeigeSetzen(neu)
+  if gegenstelle and neu ~= "fern" then
+    gegenstelle.beenden()
+    gegenstelle = nil
+  end
+  anzeige, tastatur = neu, false
+  if neu == "terminal" then
+    bild = terminal
+  elseif neu == "fern" then
+    bild = window.create(terminal, 1, 1, gegenstelle.b, gegenstelle.h, false)
+  else
+    bild = peripheral.wrap(neu)
+    for _, skala in ipairs({ 2, 1.5, 1, 0.5 }) do  -- so gross wie moeglich, aber alles muss draufpassen
+      bild.setTextScale(skala)
+      local b, h = bild.getSize()
+      if b >= 36 and h >= 17 then break end
+    end
+  end
+  palette(bild)
+  bild.setBackgroundColor(colors.black)
+  bild.clear()
+  bild.setCursorBlink(false)
+  if neu ~= "terminal" then hinweisZeigen(terminal) end
+  local mon = osMonitor()
+  if mon and mon ~= neu then hinweisZeigen(peripheral.wrap(mon)) end
+  anpassen()
+end
+
+-- Stimmt der Bildschirm noch? Monitore koennen dazukommen, abgebaut oder vergeben werden
+local function anzeigePruefen()
+  if anzeige == "fern" then return end
+  local mon = osMonitor()
+  if anzeige ~= "terminal" and anzeige ~= mon then
+    anzeigeSetzen(mon or "terminal")
+  elseif anzeige == "terminal" and mon and os.clock() >= lokalBis then
+    anzeigeSetzen(mon)
+  end
 end
 
 -- ---------- Bausteine fuer die eingebauten Programme ----------
@@ -295,7 +438,13 @@ local function menue(titel, holen, takt)
     local win = window.create(term.current(), 1, 1, b, h, false)
     win.setBackgroundColor(colors.black)
     win.clear()
-    titelleiste(win, "< " .. titel, b)
+    titelleiste(win, "< " .. titel, #liste > platz and b - 8 or b)
+    if #liste > platz then  -- am Monitor gibt es kein Mausrad
+      win.setBackgroundColor(akzent())
+      win.setTextColor(colors.white)
+      win.setCursorPos(b - 7, 1)
+      win.write(" \30   \31  ")
+    end
     for i = oben + 1, math.min(#liste, oben + platz) do
       local z = liste[i]
       win.setBackgroundColor(z.aktion and i == wahl and colors.gray or colors.black)
@@ -318,7 +467,11 @@ local function menue(titel, holen, takt)
     if event == "timer" and a == timer then
       timer = os.startTimer(takt)
     elseif event == "mouse_click" then
-      if y == 1 then return end
+      if y == 1 and #liste > platz and x > b - 8 then
+        oben = oben + (x > b - 4 and 1 or -1) * math.max(1, platz - 2)
+      elseif y == 1 then
+        return
+      end
       local i = y - 2 + oben
       if y > 2 and liste[i] and liste[i].aktion then wahl, gewaehlt = i, liste[i] end
     elseif event == "mouse_scroll" then
@@ -368,14 +521,20 @@ local function sagen(titel, ...)
   menue(titel, function() return zeilen end)
 end
 
-local function eingabe(titel, text, zeichen)
+-- Am Monitor geht die Bildschirm-Tastatur von allein auf
+local function eingabe(titel, text, zeichen, vorgabe)
+  local auf = anzeige ~= "terminal" and anzeige ~= "fern"
+  if auf then tun(function() tastaturSetzen(true) end) end
   term.setBackgroundColor(colors.black)
+  term.setTextColor(colors.white)
   term.clear()
   titelleiste(term, titel, (term.getSize()))
   term.setCursorPos(1, 3)
   print(text)
   write("> ")
-  return read(zeichen)
+  local antwort = read(zeichen, nil, nil, vorgabe)
+  if auf then tun(function() tastaturSetzen(false) end) end
+  return antwort
 end
 
 local function umbrechen(text, b)
@@ -399,7 +558,33 @@ end
 
 -- ---------- Eingebaute Programme ----------
 local system = {}
-local rechner = {}  -- andere Computer: ID -> { name, script, extra, letzte }
+local RECHNER_DATEI = "os_rechner"
+local rechner = {}  -- andere Computer: ID -> { name, script, extra, os, echt, letzte }. echt = gleiche Adresse
+do
+  local alt = textutils.unserialize(k.lesen(RECHNER_DATEI) or "")
+  for id, r in pairs(type(alt) == "table" and alt or {}) do
+    if type(id) == "number" and type(r) == "table" and type(r.script) == "string" then
+      rechner[id] = { script = r.script, name = r.name, os = r.os, extra = 0, echt = true, letzte = -1000 }
+    end
+  end
+end
+
+local function rechnerSichern()
+  local merken = {}
+  for id, r in pairs(rechner) do
+    if r.echt then merken[id] = { script = r.script, name = r.name, os = r.os } end
+  end
+  k.schreiben(RECHNER_DATEI, textutils.serialize(merken))
+end
+
+local function laeuft(r) return os.clock() - r.letzte < 16 end
+local function nameVon(id) return rechner[id] and rechner[id].name or "Computer " .. id end
+
+local siegel = k.schutz()
+local function funken(n)
+  n.id, n.nr = ICH, k.nummer()
+  rednet.broadcast(siegel.unterschreiben(n), FUNK)
+end
 
 local function oeffnen(id)
   tun(function()
@@ -416,34 +601,33 @@ local function oeffnen(id)
   end)
 end
 
-local function monitoreWaehlen(app)
-  menue("Monitore: " .. app.titel, function()
-    local zeilen = { { text = "Antippen = Monitor zuteilen oder zurueckgeben" }, { text = "" } }
-    for _, name in ipairs(peripheral.getNames()) do
-      if peripheral.getType(name) == "monitor" then
-        local meiner = monitorErlaubt(app, name)
-        local besitzer = cfg.monitor[name]
-        besitzer = besitzer and cfg.apps[besitzer] and besitzer or k.haupt
-        zeilen[#zeilen + 1] = { text = name, rechts = infoVon(besitzer)[1],
-          farbeRechts = meiner and colors.lime, aktion = function()
-            local neu = not meiner and app.id or nil
-            if neu == k.haupt then neu = nil end
-            tun(function()
-              cfg.monitor[name] = neu
-              sichern()
-              monitorLeeren(name)
-              for _, id in ipairs({ besitzer, neu or k.haupt }) do
-                local wer = finden(id)
-                if wer and wer.co then starten(wer) end
-              end
-            end)
-            os.queueEvent("bomber_neu")
-          end }
-      end
+-- wer = Name des Programms oder WIR
+local function monitoreWaehlen(wer)
+  local titel = wer == WIR and "BomberOS" or infoVon(wer)[1]
+  menue("Monitore: " .. titel, function()
+    local zeilen = { { text = "Antippen = zuteilen oder zurueckgeben" }, { text = "" } }
+    for _, name in ipairs(monitore()) do
+      local besitzer = besitzerVon(name)
+      zeilen[#zeilen + 1] = { text = name, rechts = besitzer == WIR and "BomberOS" or infoVon(besitzer)[1],
+        farbeRechts = besitzer == wer and colors.lime, aktion = function()
+          tun(function()
+            cfg.monitor[name] = besitzer ~= wer and wer or nil
+            local neu = besitzerVon(name)
+            if neu == besitzer then return end
+            sichern()
+            monitorLeeren(name)
+            for _, id in ipairs({ besitzer, neu }) do
+              local app = finden(id)
+              if app and app.co then starten(app) end
+            end
+            anzeigePruefen()
+          end)
+          os.queueEvent("bomber_neu")
+        end }
     end
     if #zeilen == 2 then zeilen[3] = { text = "Kein Monitor angeschlossen.", farbe = colors.orange } end
     zeilen[#zeilen + 1] = { text = "" }
-    zeilen[#zeilen + 1] = { text = "Ohne Monitor laeuft es hier im Fenster." }
+    zeilen[#zeilen + 1] = { text = wer == WIR and "Der groesste davon zeigt BomberOS." or "Ohne Monitor laeuft es im Fenster." }
     return zeilen
   end, 1)
 end
@@ -462,7 +646,7 @@ local function programmSeite(name)
     if app then
       neu("Oeffnen", function() oeffnen(name) end)
       neu("Neu starten", function() tun(function() starten(app) end) end)
-      neu("Monitore", function() monitoreWaehlen(app) end)
+      neu("Monitore", function() monitoreWaehlen(name) end)
       if app.co then neu("Beenden", function() tun(function() beenden(app) end) end) end
     else
       neu("Installieren", function()
@@ -502,6 +686,7 @@ local function programmSeite(name)
         return "zurueck"
       end, colors.orange)
     end
+    if GROSS then return zeilen end
     neu("Zum Hauptprogramm machen", function()
       if not frage("Hauptprogramm wechseln?", infoVon(k.haupt)[1] .. " wird durch " .. info[1] .. " ersetzt.",
         "Der Computer startet danach neu.") then return end
@@ -523,7 +708,7 @@ local function programme()
   if not text then return sagen("Programme", "Liste nicht ladbar:", tostring(grund)) end
   menue("Programme", function()
     local zeilen = {}
-    for name in text:gmatch("[%w_%-]+") do
+    for name in text:gsub("bomber_os", ""):gmatch("[%w_%-]+") do
       local app = finden(name)
       zeilen[#zeilen + 1] = { text = infoVon(name)[1],
         rechts = NUR_ALLEIN[name] and "nur allein" or name == k.haupt and "Hauptprogramm"
@@ -534,48 +719,148 @@ local function programme()
   end, 2)
 end
 
+-- ---------- Netzwerk-Adresse ----------
+-- Prueft den Spielernamen am Player Detector, sonst bei Mojang. Gibt die richtige Schreibweise zurueck
+local function spielerPruefen(name)
+  local detector = peripheral.find("playerDetector") or peripheral.find("player_detector")
+  local ok, online = pcall(function() return detector.getOnlinePlayers() end)
+  for _, spieler in pairs(ok and type(online) == "table" and online or {}) do
+    if tostring(spieler):lower() == name:lower() then return tostring(spieler) end
+  end
+  local antwort = http and http.get("https://api.mojang.com/users/profiles/minecraft/" .. name)
+  if not antwort then return end
+  local inhalt = textutils.unserializeJSON(antwort.readAll() or "")
+  antwort.close()
+  return type(inhalt) == "table" and type(inhalt.name) == "string" and inhalt.name or nil
+end
+
+local function adresseSpeichern(adresse)
+  k.schreiben("bomber_adresse", adresse)
+  if fs.exists("bomber_passwort") then fs.delete("bomber_passwort") end
+  if not fs.exists("detector_spieler") then k.schreiben("detector_spieler", adresse:match("^[^.]+")) end
+  os.reboot()
+end
+
+local function adresseErstellen(spieler)
+  for _ = 1, os.epoch("utc") % 997 do math.random() end  -- der Zeitpunkt macht den Zufall unberechenbar
+  local zahlen = {}
+  for i = 1, 3 do zahlen[i] = math.random(1, 9999) end
+  return spieler .. "." .. table.concat(zahlen, ".")
+end
+
+local function adresseEintippen()
+  local text = eingabe("Adresse", "Adresse vom Haupt-Computer, gross und klein genau so:"):gsub("%s", "")
+  if text == "" then return end
+  if not text:find("^[%w_]+%.%d+%.%d+%.%d+$") then
+    return sagen("Adresse", "Das ist keine Adresse.", "So sieht sie aus: Name.12.34.56")
+  end
+  adresseSpeichern(text)
+end
+
+local function einrichten()
+  local fertig = false
+  local function neuesNetz()
+    local name = eingabe("Dein Spielername", "Genau wie in Minecraft, gross und klein beachten:"):gsub("%s", "")
+    if not name:find("^[%w_]+$") or #name < 3 or #name > 16 then
+      return sagen("Spielername", "Erlaubt sind 3 bis 16 Buchstaben,", "Zahlen und Unterstriche.")
+    end
+    local richtig = spielerPruefen(name)
+    if not richtig then
+      if not frage("Spieler nicht gefunden", "Heisst du wirklich genau so?", name) then return end
+    elseif richtig ~= name then
+      if not frage("Meintest du das?", "Du hast getippt: " .. name, "Richtig ist:     " .. richtig) then return end
+      name = richtig
+    end
+    local adresse = adresseErstellen(name)
+    sagen("Deine Netzwerk-Adresse", adresse, "", "Gib sie auf jedem anderen Computer ein.",
+      "Behalte sie fuer dich: wer sie kennt,", "kann alles steuern. Sie steht spaeter", "auch in den Settings.")
+    adresseSpeichern(adresse)
+  end
+  menue("Willkommen bei BomberOS", function()
+    return {
+      { text = "Hier entsteht dein Haupt-Computer." }, { text = "" },
+      { text = "Neues Netzwerk erstellen", farbe = colors.lime, aktion = neuesNetz },
+      { text = "Ich habe schon eine Adresse", aktion = adresseEintippen },
+      { text = "" },
+      { text = "Spaeter", aktion = function() return "zurueck" end },
+    }
+  end)
+end
+
+local function adresseSeite()
+  menue("Netzwerk-Adresse", function()
+    local zeilen = {}
+    if not k.adresse then
+      zeilen[1] = { text = "Noch keine Adresse, also kein Netzwerk.", farbe = colors.orange }
+    elseif anzeige == "fern" then  -- der Fernzugriff ist mithoerbar
+      zeilen[1] = { text = "Wird beim Fernzugriff nicht angezeigt.", farbe = colors.orange }
+    else
+      zeilen[1] = { text = k.adresse, farbe = colors.lime }
+    end
+    zeilen[2] = { text = "Wer sie kennt, kann alles steuern." }
+    zeilen[3] = { text = "" }
+    if anzeige == "fern" then return zeilen end
+    if GROSS then
+      zeilen[#zeilen + 1] = { text = k.adresse and "Neue Adresse erstellen" or "Netzwerk erstellen", aktion = function()
+        if not k.adresse then return einrichten() end
+        if not frage("Neue Adresse?", "Du musst sie danach auf jedem", "Computer neu eingeben.") then return end
+        local neu = adresseErstellen(k.spieler)
+        sagen("Deine neue Adresse", neu)
+        adresseSpeichern(neu)
+      end }
+    end
+    zeilen[#zeilen + 1] = { text = "Andere Adresse eintippen", aktion = adresseEintippen }
+    return zeilen
+  end)
+end
+
 local function einstellungen()
   menue("Einstellungen", function()
-    return {
+    local zeilen = {
       { text = "Name", rechts = os.getComputerLabel() or "Computer " .. ICH, aktion = function()
-        local name = eingabe("Name", "Wie soll der Computer heissen?")
+        local name = eingabe("Name", "Wie soll der Computer heissen?", nil, os.getComputerLabel())
         if name:find("%S") then os.setComputerLabel(name:sub(1, 30)) end
       end },
+      { text = "Netzwerk-Adresse", rechts = k.adresse and "vorhanden" or "keine",
+        farbeRechts = not k.adresse and colors.orange, aktion = adresseSeite },
+      { text = "Monitore fuer BomberOS", rechts = osMonitor() or "keiner", aktion = function() monitoreWaehlen(WIR) end },
       { text = "Farbe", rechts = FARBEN[cfg.farbe][1], aktion = function()
         cfg.farbe = cfg.farbe % #FARBEN + 1
         sichern()
       end },
-      { text = "Nach dem Start zeigen", rechts = cfg.start == "haupt" and infoVon(k.haupt)[1] or "Desktop",
-        aktion = function()
-          cfg.start = cfg.start == "haupt" and "desktop" or "haupt"
-          sichern()
-        end },
       { text = "Updates", rechts = cfg.auto and "von selbst" or "nur melden", aktion = function()
         cfg.auto = not cfg.auto
         sichern()
       end },
-      { text = "Passwort fuer Funkbefehle", rechts = k.passwort and "gesetzt" or "keins", aktion = function()
-        local eins = eingabe("Passwort", "Muss auf allen Computern gleich sein. Leer = ausschalten.", "*")
-        if eingabe("Passwort", "Bitte noch einmal:", "*") ~= eins then
-          return sagen("Passwort", "Das war nicht gleich, nichts geaendert.")
-        end
-        if not frage("Passwort speichern?", eins == "" and "Der Schutz ist danach AUS: andere Spieler"
-          or "Alle anderen Computer brauchen dasselbe.", eins == "" and "koennen dann Funkbefehle senden." or
-          "Der Computer startet neu.") then return end
-        k.schreiben("bomber_passwort", eins)
+    }
+    local function neu(zeile) zeilen[#zeilen + 1] = zeile end
+    if not GROSS then
+      neu({ text = "Nach dem Start zeigen", rechts = cfg.start == "haupt" and infoVon(k.haupt)[1] or "Desktop",
+        aktion = function()
+          cfg.start = cfg.start == "haupt" and "desktop" or "haupt"
+          sichern()
+        end })
+      neu({ text = "" })
+      neu({ text = "Zum Haupt-Computer machen", aktion = function()
+        if not frage("Haupt-Computer?", "Von hier verwaltest du dann alle anderen.",
+          infoVon(k.haupt)[1] .. " laeuft hier weiter.") then return end
+        cfg.apps[k.haupt] = true
+        for _, name in ipairs(monitore()) do cfg.monitor[name] = cfg.monitor[name] or k.haupt end
+        sichern()
+        k.schreiben("updater_wahl", "bomber_os")
         os.reboot()
-      end },
-      { text = "" },
-      { text = "BomberOS ausschalten", farbe = colors.orange, aktion = function()
+      end })
+      neu({ text = "BomberOS ausschalten", farbe = colors.orange, aktion = function()
         if not frage("BomberOS ausschalten?", "Danach laeuft nur noch " .. infoVon(k.haupt)[1] .. ".",
           "Wieder an: beim Start O druecken.") then return end
         fs.delete(AN_DATEI)
         os.reboot()
-      end },
-      { text = "" },
-      { text = "BomberOS " .. VERSION .. ", Stand " .. k.stand:sub(1, 7) },
-      { text = "Computer-ID " .. ICH .. ", " .. math.floor(fs.getFreeSpace("/") / 1024) .. " KB frei" },
-    }
+      end })
+    end
+    neu({ text = "" })
+    neu({ text = "BomberOS " .. VERSION .. (GROSS and " Haupt-Computer" or " klein") .. ", Stand " .. k.stand:sub(1, 7) })
+    neu({ text = "Computer-ID " .. ICH .. ", " .. math.floor(fs.getFreeSpace("/") / 1024) .. " KB frei" })
+    return zeilen
   end)
 end
 
@@ -606,7 +891,9 @@ local function dateien(pfad)
     local ordner, rest = {}, {}
     for _, name in ipairs(fs.list(pfad)) do
       local ganz = fs.combine(pfad, name)
-      if fs.isDir(ganz) then
+      if anzeige == "fern" and (name == "bomber_adresse" or name == "bomber_passwort") then
+        -- nicht ueber Funk zeigen
+      elseif fs.isDir(ganz) then
         ordner[#ordner + 1] = { text = name .. "/", farbe = colors.lightBlue, aktion = function() dateien(ganz) end }
       else
         rest[#rest + 1] = { text = name, rechts = math.ceil(fs.getSize(ganz) / 1024) .. " KB",
@@ -619,31 +906,235 @@ local function dateien(pfad)
   end)
 end
 
+-- ---------- Fernzugriff: Bildschirm eines anderen Computers ----------
+local function fernsehen(id)
+  local siegelHier = k.schutz()
+  local letzte, folge = os.clock(), nil
+  local b, h = term.getSize()
+  local function senden(was, e) funken({ typ = "fern", ziel = id, was = was, e = e, b = b, h = h }) end
+  local function text(zeile1, zeile2)
+    term.setBackgroundColor(colors.black)
+    term.setTextColor(colors.white)
+    term.clear()
+    term.setCursorPos(2, 2)
+    term.write(zeile1)
+    term.setCursorPos(2, 4)
+    term.setTextColor(colors.lightGray)
+    term.write(zeile2)
+  end
+  text("Verbinde mit " .. nameVon(id) .. "...", "Schliessen mit dem x unten")
+  senden("auf")
+  local timer, takt = os.startTimer(1), 0
+  while true do
+    local event, a, n, protokoll, d = os.pullEvent()
+    if event == "timer" and a == timer then
+      timer, takt = os.startTimer(1), takt + 1
+      if os.clock() - letzte > 12 then
+        text("Keine Antwort von " .. nameVon(id) .. ".", "Tippen zum Schliessen")
+        repeat event = os.pullEvent() until event == "mouse_click" or event == "key"
+        return
+      end
+      if folge == nil then senden("auf") elseif takt % 3 == 0 then senden("bleib") end
+    elseif event == "term_resize" then
+      b, h = term.getSize()
+      senden("auf")
+    elseif event == "rednet_message" and protokoll == FUNK and type(n) == "table" and n.typ == "fernbild"
+       and n.ziel == ICH and n.id == id and siegelHier.pruefen(n) then
+      letzte = os.clock()
+      if n.ende then
+        text(n.ende, "Tippen zum Schliessen")
+        repeat event = os.pullEvent() until event == "mouse_click" or event == "key"
+        return
+      end
+      if n.folge ~= 1 and n.folge ~= (folge or 0) + 1 then
+        senden("neu")  -- ein Bild ging verloren, einmal alles schicken
+      else
+        folge = n.folge
+        for farbe, wert in pairs(n.farben or {}) do term.setPaletteColor(farbe, wert) end
+        term.setCursorBlink(false)
+        for y, zeile in pairs(n.zeilen) do
+          term.setCursorPos(1, y)
+          term.blit(zeile[1], zeile[2], zeile[3])
+        end
+        term.setCursorPos(n.x, n.y)
+        term.setTextColor(colors.white)
+        term.setCursorBlink(n.blinkt)
+      end
+    elseif folge and (event == "mouse_click" or event == "mouse_scroll" or event == "mouse_up"
+       or event == "mouse_drag") then
+      senden("event", { event, a, n, protokoll })
+    elseif folge and (event == "char" or event == "paste" or event == "key_up") then
+      senden("event", { event, a })
+    elseif folge and event == "key" then
+      senden("event", { event, a, n })
+    end
+  end
+end
+
+local function fernOeffnen(id)
+  if not k.geschuetzt then
+    return sagen("Fernzugriff", "Dafuer braucht dieser Computer", "eine Netzwerk-Adresse (Settings).")
+  end
+  tun(function()
+    local app = finden("fern" .. id)
+    if not app then
+      app = { id = "fern" .. id, art = "system", titel = nameVon(id), lauf = function() fernsehen(id) end,
+        zu = function() funken({ typ = "fern", ziel = id, was = "zu" }) end }
+      apps[#apps + 1] = app
+      starten(app)
+    end
+    nachVorn(app)
+  end)
+end
+
+-- ---------- Alle Computer im Netzwerk ----------
+local function verwalten(id, befehl, wert)
+  funken({ typ = "verwalten", ziel = id, befehl = befehl, wert = wert })
+end
+
+local function scriptListe(titel, aktion)
+  local text, grund = k.herunterladen("liste.txt")
+  if not text then return sagen(titel, "Liste nicht ladbar:", tostring(grund)) end
+  menue(titel, function()
+    local zeilen = {}
+    for name in text:gmatch("[%w_%-]+") do
+      if name ~= "bomber_os" then
+        zeilen[#zeilen + 1] = { text = infoVon(name)[1], rechts = name, aktion = function() return aktion(name) end }
+      end
+    end
+    return zeilen
+  end)
+end
+
+local function rechnerSeite(id)
+  menue("Computer " .. id, function()
+    local r = rechner[id]
+    if not r then return { { text = "Vergessen." } } end
+    local an, reaktor = laeuft(r), NUR_ALLEIN[r.script]
+    local zeilen = {
+      { text = nameVon(id), rechts = an and "An" or "Weg", farbeRechts = an and colors.lime or colors.red },
+      { text = "Programm: " .. (r.os == "gross" and "BomberOS Haupt-Computer" or infoVon(r.script)[1])
+        .. (r.extra > 0 and " und " .. r.extra .. " weitere" or "") },
+      { text = "" },
+    }
+    local function neu(text, aktion, farbe) zeilen[#zeilen + 1] = { text = text, aktion = aktion, farbe = farbe } end
+    if not r.echt then
+      zeilen[#zeilen + 1] = { text = "Hat eine andere oder keine Adresse.", farbe = colors.orange }
+      zeilen[#zeilen + 1] = { text = "Dort beim Start A druecken und die" }
+      zeilen[#zeilen + 1] = { text = "Adresse eingeben, dann geht hier mehr." }
+    elseif an then
+      if r.os then neu("Bildschirm oeffnen", function() fernOeffnen(id) end, colors.lime) end
+      neu("Umbenennen", function()
+        local name = eingabe("Umbenennen", "Neuer Name:", nil, r.name)
+        if name:find("%S") then verwalten(id, "name", name) end
+      end)
+      if r.script == "fissionreactor_mekansim" then
+        zeilen[#zeilen + 1] = { text = "Neustart nur von Hand (Notabschaltung)." }
+      else
+        neu("Neu starten", function()
+          if not frage("Neu starten?", nameVon(id)) then return end
+          funken({ typ = "neustart", ziele = { [id] = true } })
+          melden("Neustart gesendet")
+        end)
+      end
+      if not reaktor and r.os ~= "gross" then
+        neu("Anderes Programm", function()
+          scriptListe("Programm fuer " .. nameVon(id), function(name)
+            if not frage("Programm wechseln?", infoVon(r.script)[1] .. " wird durch " .. infoVon(name)[1],
+              "ersetzt. Der Computer startet neu.") then return end
+            verwalten(id, "script", name)
+            return "zurueck"
+          end)
+        end)
+        neu(r.os and "BomberOS dort ausschalten" or "BomberOS dort einschalten", function()
+          if frage("Sicher?", "Der Computer startet dafuer neu.") then verwalten(id, "os", not r.os) end
+        end)
+      end
+    end
+    if not an then
+      neu("Aus der Liste entfernen", function()
+        rechner[id] = nil
+        rechnerSichern()
+        return "zurueck"
+      end, colors.orange)
+    end
+    return zeilen
+  end, 1)
+end
+
+local SORTIERUNG = { "Name", "Programm", "ID" }
 local function netzwerk()
+  local nach = 1
   menue("Netzwerk", function()
     local ids, zeilen = {}, {}
     for id in pairs(rechner) do ids[#ids + 1] = id end
-    table.sort(ids)
+    local function wert(id)
+      return nach == 1 and nameVon(id):lower() or nach == 2 and infoVon(rechner[id].script)[1] or ""
+    end
+    table.sort(ids, function(a, b)
+      if rechner[a].echt ~= rechner[b].echt then return rechner[a].echt end
+      if wert(a) ~= wert(b) then return wert(a) < wert(b) end
+      return a < b
+    end)
+    if not k.geschuetzt then
+      zeilen[1] = { text = "Ohne Adresse kein Netzwerk. Hier antippen.", farbe = colors.orange, aktion = adresseSeite }
+    end
+    zeilen[#zeilen + 1] = { text = "Sortiert nach", rechts = SORTIERUNG[nach], aktion = function()
+      nach = nach % #SORTIERUNG + 1
+    end }
+    local fremd = false
     for _, id in ipairs(ids) do
       local r = rechner[id]
-      local an = os.clock() - r.letzte < 16
-      zeilen[#zeilen + 1] = { text = r.name or "Computer " .. id,
-        rechts = infoVon(r.script)[1] .. (r.extra > 0 and " +" .. r.extra or "") .. (an and "  An" or "  Weg"),
-        farbeRechts = an and colors.lime or colors.red, aktion = function()
-          if r.script == "fissionreactor_mekansim" then
-            return sagen("Netzwerk", "Der Reaktor-Computer laesst sich nur", "von Hand neu starten.")
-          end
-          if not frage("Neu starten?", r.name or "Computer " .. id) then return end
-          rednet.broadcast(k.schutz().unterschreiben({ typ = "neustart", id = ICH, nr = os.epoch("utc"),
-            ziele = { [id] = true } }), FUNK)
-          melden("Neustart gesendet")
-        end }
+      if not r.echt and not fremd then
+        fremd = true
+        zeilen[#zeilen + 1] = { text = "" }
+        zeilen[#zeilen + 1] = { text = "Ohne deine Adresse:", farbe = colors.yellow }
+      end
+      zeilen[#zeilen + 1] = { text = nameVon(id), rechts = (r.os == "gross" and "BomberOS" or infoVon(r.script)[1])
+        .. (r.extra > 0 and " +" .. r.extra or "") .. (laeuft(r) and "  An" or "  Weg"),
+        farbeRechts = laeuft(r) and colors.lime or colors.red, aktion = function() rechnerSeite(id) end }
     end
-    if #zeilen == 0 then
-      zeilen = { { text = "Noch kein anderer Computer gehoert." }, { text = "Er braucht den Updater und ein Modem." } }
+    zeilen[#zeilen + 1] = { text = "" }
+    if #ids == 0 then
+      zeilen[#zeilen + 1] = { text = "Noch kein anderer Computer gehoert." }
+      zeilen[#zeilen + 1] = { text = "Er braucht den Updater und ein Modem." }
+    elseif k.geschuetzt then
+      zeilen[#zeilen + 1] = { text = "Alle neu starten und updaten", aktion = function()
+        if not frage("Alle neu starten?", "Der Reaktor mit Notabschaltung bleibt an.") then return end
+        local ziele = {}
+        for id, r in pairs(rechner) do
+          if r.echt and r.script ~= "fissionreactor_mekansim" then ziele[id] = true end
+        end
+        funken({ typ = "neustart", ziele = ziele })
+        melden("Neustart gesendet")
+      end }
     end
     return zeilen
   end, 2)
+end
+
+-- Kleine Version: der Weg zum Haupt-Computer
+local function hauptsystem()
+  local gefunden = {}
+  for id, r in pairs(rechner) do
+    if r.os == "gross" and r.echt and laeuft(r) then gefunden[#gefunden + 1] = id end
+  end
+  if #gefunden == 1 then return fernOeffnen(gefunden[1]) end
+  if #gefunden == 0 then
+    return sagen("Haupt-Computer", k.geschuetzt and "Nicht gefunden. Er meldet sich alle 5 Sekunden."
+      or "Dieser Computer hat noch keine Adresse.", k.geschuetzt and "Laeuft er, und hat er dieselbe Adresse?"
+      or "Eingeben: Settings, Netzwerk-Adresse")
+  end
+  menue("Haupt-Computer", function()
+    local zeilen = {}
+    for _, id in ipairs(gefunden) do
+      zeilen[#zeilen + 1] = { text = nameVon(id), aktion = function()
+        fernOeffnen(id)
+        return "zurueck"
+      end }
+    end
+    return zeilen
+  end)
 end
 
 local function aufgaben()
@@ -695,7 +1186,7 @@ local function ausschalten()
     return {
       { text = "Neu starten", aktion = neuStarten },
       { text = "Ausschalten", farbe = colors.orange, aktion = function()
-        if frage("Ausschalten?", "Dann laeuft hier nichts mehr, auch nicht", infoVon(k.haupt)[1] .. ".") then
+        if frage("Ausschalten?", "Dann laeuft hier nichts mehr.") then
           os.shutdown()
         end
       end },
@@ -716,7 +1207,9 @@ system.neues = { "Neues", "brief", colors.cyan, neues }
 system.konsole = { "Konsole", "konsole", colors.gray, function() shell.run("shell") end }
 system.einstellungen = { "Settings", "zahnrad", colors.gray, einstellungen }
 system.aus = { "Power", "aus", colors.red, ausschalten }
-local REIHENFOLGE = { "programme", "aufgaben", "netzwerk", "dateien", "neues", "konsole", "einstellungen", "aus" }
+system.hauptsystem = { "Hauptsystem", "bombe", colors.blue, hauptsystem }
+local REIHENFOLGE = GROSS and { "netzwerk", "programme", "aufgaben", "dateien", "neues", "konsole", "einstellungen", "aus" }
+  or { "hauptsystem", "programme", "einstellungen", "aus" }
 
 -- ---------- Desktop ----------
 -- Ein Symbol ist 5 mal 3 Zeichen gross, jedes Zeichen besteht aus 2 mal 3 Pixeln
@@ -784,7 +1277,10 @@ local function startbild()
 end
 
 local function desktop()
-  if not hochgefahren then startbild() end
+  if not hochgefahren then
+    startbild()
+    if GROSS and not k.adresse then einrichten() end
+  end
   local wahl, seite = 1, 1
   while true do
     local liste = { k.haupt }
@@ -827,7 +1323,7 @@ local function desktop()
       local info = system[id] or infoVon(id)
       local app = finden(id)
       symbolZeichnen(win, x + math.floor((zelle - 5) / 2), y, info[2], info[3], colors.black)
-      local name = kuerzen(info[1], zelle - 2)
+      local name = kuerzen(info[1], zelle - 1)
       win.setCursorPos(x + math.floor((zelle - #name) / 2), y + 3)
       win.setBackgroundColor(i == wahl and akzent() or colors.black)
       win.setTextColor(i == wahl and colors.white or app and app.fehler and colors.red or app and app.co and colors.lime
@@ -871,6 +1367,44 @@ system.desktop = { "Desktop", "info", colors.blue, desktop }
 
 -- ---------- Taskleiste ----------
 local knoepfe = {}
+local tasten = {}  -- Felder der Bildschirm-Tastatur: { x, b, y, event, wert }
+
+local KLEIN_TASTEN = { "1234567890", "qwertzuiop", "asdfghjkl_", "yxcvbnm.,-" }
+local GROSS_TASTEN = { "!\"/:;()=+?", "QWERTZUIOP", "ASDFGHJKL_", "YXCVBNM.,-" }
+
+local function tastaturZeichnen()
+  tasten = {}
+  local kb = math.max(2, math.min(4, math.floor(breite / 13)))
+  local links = math.max(1, math.floor((breite - kb * 13) / 2) + 1)
+  local oben = hoehe - 1 - TASTATUR_HOCH
+  bild.setBackgroundColor(colors.black)
+  for y = 1, TASTATUR_HOCH do
+    bild.setCursorPos(1, oben + y)
+    bild.write((" "):rep(breite))
+  end
+  local function taste(x, y, b, text, event, wert, farbe)
+    bild.setCursorPos(x, oben + y)
+    bild.setBackgroundColor(farbe)
+    bild.setTextColor(colors.white)
+    local vor = math.floor((b - #text) / 2)
+    bild.write((" "):rep(vor) .. text .. (" "):rep(b - #text - vor))
+    tasten[#tasten + 1] = { x = x, b = b, y = oben + y, event = event, wert = wert }
+  end
+  for y, zeile in ipairs(gross and GROSS_TASTEN or KLEIN_TASTEN) do
+    for i = 1, #zeile do
+      local z = zeile:sub(i, i)
+      taste(links + (i - 1) * kb, y, kb, z, "char", z, (i + y) % 2 == 0 and colors.gray or colors.black)
+    end
+  end
+  local rechts = links + 10 * kb
+  taste(rechts, 1, 3 * kb, "Weg", "key", keys.backspace, colors.red)
+  taste(rechts, 2, 3 * kb, "Enter", "key", keys.enter, colors.green)
+  taste(rechts, 3, 3 * kb, "hoch", "key", keys.up, colors.blue)
+  taste(rechts, 4, 3 * kb, "runter", "key", keys.down, colors.blue)
+  taste(links, 5, 3 * kb, "Gross", "gross", nil, gross and akzent() or colors.blue)
+  taste(links + 3 * kb, 5, 7 * kb, "Leertaste", "char", " ", colors.gray)
+  taste(rechts, 5, 3 * kb, "zu", "zu", nil, colors.red)
+end
 
 local function leisteZeichnen()
   knoepfe = {}
@@ -883,21 +1417,31 @@ local function leisteZeichnen()
     x = x + #text
   end
   bild.setCursorPos(1, hoehe)
+  -- Jedes Programm hat ein x. Scripts fragen nach: erst beim zweiten Druecken sind sie zu
+  local function schliessen(app)
+    if app.art == "system" or app.warnung and os.clock() < app.warnung then
+      beenden(app)
+    else
+      app.warnung = os.clock() + 4
+    end
+  end
   feld(breite < 40 and " B " or " Bomber ", akzent(), colors.white, function() oeffnen("desktop") end)
   local uhr = " " .. os.date("%H:%M") .. " "
   local neu = update and " UPDATE " or ""
+  local tasten = (tastatur or anzeige ~= "terminal" and anzeige ~= "fern") and " ABC " or ""
+  uhr = tasten .. uhr
   local platz = breite - #uhr - #neu - x + 1
   if hinweis and os.clock() < hinweisBis then
     local text = kuerzen(" " .. hinweis, platz)
-    feld(text .. (" "):rep(platz - #text), colors.gray, colors.yellow)
+    feld(text .. (" "):rep(platz - #text), colors.gray, colors.yellow, function() hinweis = nil end)
   else
     hinweis = nil
     local offen = {}
     for _, app in ipairs(apps) do
-      if app.id ~= "desktop" and app.art ~= "dienst" then offen[#offen + 1] = app end
+      if app.id ~= "desktop" and app.art ~= "dienst" and (app.co or app.wieder) then offen[#offen + 1] = app end
     end
     -- Hoechstens so viele, dass jeder Name lesbar bleibt. Das sichtbare Programm ist immer dabei
-    local anzahl = math.max(1, math.min(#offen, math.floor(platz / 7)))
+    local anzahl = math.max(1, math.min(#offen, math.floor(platz / 9)))
     local weite = math.min(14, math.floor(platz / anzahl))
     local erstes = 1
     for i, app in ipairs(offen) do
@@ -905,25 +1449,133 @@ local function leisteZeichnen()
     end
     for i = erstes, math.min(#offen, erstes + anzahl - 1) do
       local app = offen[i]
-      local text = " " .. app.titel:sub(1, weite - 2)
-      feld(text .. (" "):rep(weite - #text), app == vorn and colors.black or colors.gray,
-        app.fehler and colors.red or app.co and colors.white or colors.lightGray, function() oeffnen(app.id) end)
+      local text = " " .. app.titel:sub(1, weite - 4)
+      local farbe = app == vorn and colors.black or colors.gray
+      feld(text .. (" "):rep(weite - 3 - #text), farbe, app.fehler and colors.red or colors.white,
+        function() oeffnen(app.id) end)
+      local warnt = app.warnung and os.clock() < app.warnung
+      feld(warnt and "zu?" or " x ", warnt and colors.red or farbe, warnt and colors.white or colors.lightGray,
+        function() tun(function() schliessen(app) end) end)
     end
     feld((" "):rep(breite - #uhr - #neu - x + 1), colors.gray, colors.white)
   end
   if update then feld(neu, colors.yellow, colors.black, neuStarten) end
-  feld(uhr, colors.gray, colors.white)
+  if tasten ~= "" then
+    feld(tasten, tastatur and akzent() or colors.gray, colors.white, function()
+      tun(function() tastaturSetzen(not tastatur) end)
+    end)
+  end
+  feld(uhr:sub(#tasten + 1), colors.gray, colors.white)
+  if tastatur then tastaturZeichnen() end
   if vorn and vorn.win then vorn.win.restoreCursor() end
 end
 
 -- ---------- Dienste im Hintergrund ----------
 local function netzDienst()
+  local pruefer = k.schutz()
   while true do
     local _, _, n, protokoll = os.pullEvent("rednet_message")
     if protokoll == FUNK and type(n) == "table" and n.typ == "status" and type(n.id) == "number"
        and type(n.script) == "string" and n.id ~= ICH then
-      rechner[n.id] = { script = n.script, name = type(n.name) == "string" and n.name or nil,
-        extra = type(n.extra) == "table" and #n.extra or 0, letzte = os.clock() }
+      local echt, grund = false, nil
+      if k.geschuetzt then echt, grund = pruefer.pruefen(n) end
+      local alt = rechner[n.id]
+      -- Ein Fremder darf sich nicht als einer unserer Computer ausgeben
+      if echt or grund ~= "doppelt" and not (alt and alt.echt and laeuft(alt)) then
+        local neu = { script = n.script, name = type(n.name) == "string" and n.name:gsub("[^\32-\126]", "") or nil,
+          os = (n.os == "gross" or n.os == "klein") and n.os or nil, echt = echt,
+          extra = type(n.extra) == "table" and #n.extra or 0, letzte = os.clock() }
+        rechner[n.id] = neu
+        if echt and not (alt and alt.echt and alt.name == neu.name and alt.script == neu.script and alt.os == neu.os) then
+          rechnerSichern()
+        end
+      end
+    end
+  end
+end
+
+-- ---------- Fernzugriff: jemand mit derselben Adresse bedient diesen Computer ----------
+local eingabeVerteilen  -- Tasten und Maus, kommt weiter unten
+local ERLAUBT = { mouse_click = "zahl", mouse_scroll = "zahl", mouse_up = "zahl", mouse_drag = "zahl",
+  key = "taste", key_up = "taste", char = "text", paste = "text" }
+
+local function ereignisPruefen(e)
+  if type(e) ~= "table" then return false end
+  local art = ERLAUBT[e[1]]
+  if art == "zahl" then return type(e[2]) == "number" and type(e[3]) == "number" and type(e[4]) == "number" end
+  if art == "taste" then return type(e[2]) == "number" end
+  return art == "text" and type(e[2]) == "string"
+end
+
+local function bildSenden()
+  local g = gegenstelle
+  local zeilen, farben, etwas = {}, nil, false
+  for y = 1, hoehe do
+    local text, vorne, hinten = bild.getLine(y)
+    local alles = text .. vorne .. hinten
+    if g.zeilen[y] ~= alles then
+      g.zeilen[y], zeilen[y], etwas = alles, { text, vorne, hinten }, true
+    end
+  end
+  for i = 0, 15 do
+    local farbe = 2 ^ i
+    local wert = colors.packRGB(bild.getPaletteColor(farbe))
+    if g.farben[farbe] ~= wert then
+      farben = farben or {}
+      g.farben[farbe], farben[farbe], etwas = wert, wert, true
+    end
+  end
+  local x, y = bild.getCursorPos()
+  local blinkt = bild.getCursorBlink()
+  if x ~= g.x or y ~= g.y or blinkt ~= g.blinkt then g.x, g.y, g.blinkt, etwas = x, y, blinkt, true end
+  if not etwas and os.clock() - g.gesendet < 3 then return end
+  g.folge, g.gesendet = g.folge + 1, os.clock()
+  funken({ typ = "fernbild", ziel = g.id, folge = g.folge, zeilen = zeilen, farben = farben, x = x, y = y, blinkt = blinkt })
+end
+
+local function fernDienst()
+  local pruefer = k.schutz()
+  local timer = os.startTimer(1)
+  while true do
+    local event, a, n, protokoll = os.pullEvent()
+    if event == "timer" and a == timer then
+      timer = os.startTimer(gegenstelle and 0.2 or 1)
+      if gegenstelle and os.clock() - gegenstelle.letzte > 12 then
+        tun(function() if gegenstelle then anzeigeSetzen(osMonitor() or "terminal") end end)
+      elseif gegenstelle and anzeige == "fern" then
+        bildSenden()
+      end
+    elseif event == "rednet_message" and protokoll == FUNK and k.geschuetzt and type(n) == "table"
+       and n.typ == "fern" and n.ziel == ICH and type(n.id) == "number" and pruefer.pruefen(n) then
+      local von = n.id
+      local dran = gegenstelle and gegenstelle.id == von
+      if dran then gegenstelle.letzte = os.clock() end
+      if n.was == "auf" and type(n.b) == "number" and type(n.h) == "number" then
+        local b, h = math.floor(n.b), math.floor(n.h)
+        if finden("fern" .. von) then  -- sonst zeigen sich zwei Computer endlos gegenseitig
+          funken({ typ = "fernbild", ziel = von, ende = "Der andere sieht gerade dir zu." })
+        elseif b >= 20 and b <= 170 and h >= 10 and h <= 90 then
+          tun(function()
+            local wechsel = gegenstelle and gegenstelle.id ~= von
+            if wechsel then gegenstelle.beenden() end
+            gegenstelle = { id = von, b = b, h = h, letzte = os.clock(), gesendet = 0, folge = 0, zeilen = {}, farben = {},
+              beenden = function() funken({ typ = "fernbild", ziel = von, ende = "Die Verbindung wurde dort beendet." }) end }
+            anzeigeSetzen("fern")
+          end)
+          os.cancelTimer(timer)
+          timer = os.startTimer(0.2)
+        end
+      elseif dran and n.was == "neu" then
+        gegenstelle.zeilen, gegenstelle.farben, gegenstelle.folge = {}, {}, 0
+      elseif dran and n.was == "zu" then
+        tun(function()
+          gegenstelle = nil
+          anzeigeSetzen(osMonitor() or "terminal")
+        end)
+      elseif dran and n.was == "event" and ereignisPruefen(n.e) then
+        local e = n.e
+        tun(function() if anzeige == "fern" then eingabeVerteilen(e[1], e[2], e[3], e[4]) end end)
+      end
     end
   end
 end
@@ -947,7 +1599,7 @@ local function updateDienst()
     if nummer and nummer ~= geprueft and not update then
       local alles = true
       local meine = { bomber_os = k.osText }
-      meine[k.haupt] = k.lesen(k.haupt .. ".lua")
+      if k.haupt then meine[k.haupt] = k.lesen(k.haupt .. ".lua") end
       for name in pairs(cfg.apps) do meine[name] = k.lesen(name .. ".lua") end
       for name, alt in pairs(meine) do
         local neu = holen("https://raw.githubusercontent.com/" .. PROJEKT .. "/" .. nummer .. "/" .. name .. ".lua")
@@ -967,9 +1619,7 @@ local function updateDienst()
 end
 
 -- ---------- Los geht es ----------
-if bild.isColor and bild.isColor() then
-  for farbe, wert in pairs(DESIGN) do bild.setPaletteColor(farbe, wert) end
-end
+palette(bild)
 bild.setBackgroundColor(colors.black)
 bild.clear()
 bild.setCursorBlink(false)
@@ -985,12 +1635,13 @@ local desk = { id = "desktop", art = "system", titel = "Desktop", lauf = desktop
 apps[1] = desk
 vorn = desk
 starten(desk)
-for id, lauf in pairs({ melden = function() k.melden(k.haupt) end, netz = netzDienst, update = updateDienst }) do
+for id, lauf in pairs({ melden = function() k.melden(k.haupt or "bomber_os") end, netz = netzDienst, update = updateDienst,
+    fern = fernDienst }) do
   local app = { id = id, art = "dienst", titel = id, lauf = lauf }
   apps[#apps + 1] = app
   starten(app)
 end
-local haupt = scriptStarten(k.haupt, "haupt")
+local haupt = k.haupt and scriptStarten(k.haupt, "haupt")
 do
   local namen = {}
   for name in pairs(cfg.apps) do namen[#namen + 1] = name end
@@ -999,11 +1650,10 @@ do
     if not NUR_ALLEIN[name] then scriptStarten(name, "extra") end
   end
 end
-if cfg.start == "haupt" then nachVorn(haupt) end
+if haupt and cfg.start == "haupt" then nachVorn(haupt) end
+anzeigePruefen()
 leisteZeichnen()
 
-local NUR_VORN = { key = true, key_up = true, char = true, paste = true, mouse_click = true, mouse_up = true,
-  mouse_drag = true, mouse_scroll = true, terminate = true, file_transfer = true }
 local FUER_MONITOR = { monitor_touch = true, monitor_resize = true }
 
 local function naechstes()
@@ -1014,37 +1664,88 @@ local function naechstes()
   end
 end
 
+-- Maus und Tasten vom gerade benutzten Bildschirm, egal ob Terminal, Monitor oder Fernzugriff
+local TASTEN = { key = true, key_up = true, char = true, paste = true, terminate = true, file_transfer = true }
+local MAUS = { mouse_click = true, mouse_up = true, mouse_drag = true, mouse_scroll = true }
+
+function eingabeVerteilen(event, a, x, y)
+  leisteAlt = true
+  if event == "key" and a == keys.f1 then return nachVorn(desk) end
+  if event == "key" and a == keys.f2 then return naechstes() end
+  if not MAUS[event] then return weiter(vorn, event, a, x, y) end
+  if y >= hoehe then
+    if event ~= "mouse_click" then return end
+    for _, knopf in ipairs(knoepfe) do
+      if x >= knopf.von and x <= knopf.bis then return knopf.aktion() end
+    end
+  elseif y > appHoehe() then
+    if event ~= "mouse_click" then return end
+    for _, t in ipairs(tasten) do
+      if y == t.y and x >= t.x and x < t.x + t.b then
+        if t.event == "gross" then gross = not gross
+        elseif t.event == "zu" then tastaturSetzen(false)
+        else
+          weiter(vorn, t.event, t.wert, t.event == "key" and false or nil)
+          if t.event == "key" then weiter(vorn, "key_up", t.wert) end
+        end
+        return
+      end
+    end
+  elseif braucht(vorn) then
+    if event == "mouse_click" then weiter(vorn, "monitor_touch", "fenster", x, y) end
+  else
+    weiter(vorn, event, a, x, y)
+  end
+end
+
 local function verteilen(event, a, b, c, ...)
   if event == "timer" and a == uhr then
     uhr = os.startTimer(1)
     leisteAlt = true
-    return
+    return anzeigePruefen()
   elseif event == "timer" then
     for _, app in ipairs({ table.unpack(apps) }) do
       if app.wieder == a then return starten(app) end
     end
-  elseif event == "term_resize" then
-    breite, hoehe = bild.getSize()
-    leisteAlt = true
-    for _, app in ipairs(apps) do app.win.reposition(1, 1, breite, hoehe - 1) end
-  elseif event == "key" and a == keys.f1 then
-    return nachVorn(desk)
-  elseif event == "key" and a == keys.f2 then
-    return naechstes()
   elseif event == "terminate" and vorn == desk then
     return melden("Beenden geht ueber Power")
-  elseif event:sub(1, 6) == "mouse_" and c == hoehe then
-    if event == "mouse_click" then
-      for _, knopf in ipairs(knoepfe) do
-        if b >= knopf.von and b <= knopf.bis then return knopf.aktion() end
-      end
+  elseif MAUS[event] then
+    if anzeige == "terminal" then
+      lokalBis = os.clock() + 60
+      return eingabeVerteilen(event, a, b, c)
+    elseif event == "mouse_click" then
+      lokalBis = os.clock() + 60
+      return anzeigeSetzen("terminal")
     end
     return
+  elseif TASTEN[event] then
+    if anzeige == "fern" then return end  -- sonst tippen zwei gleichzeitig
+    lokalBis = os.clock() + 60
+    if event == "file_transfer" then return weiter(vorn, event, a, b, c, ...) end
+    return eingabeVerteilen(event, a, b, c)
+  elseif event == "monitor_touch" and besitzerVon(a) == WIR then
+    if anzeige == a then
+      eingabeVerteilen("mouse_click", 1, b, c)
+      return eingabeVerteilen("mouse_up", 1, b, c)
+    end
+    lokalBis = 0
+    if a == osMonitor() then anzeigeSetzen(a) end
+    return
+  elseif event == "term_resize" then
+    if anzeige == "terminal" then anpassen() end
+    return
+  elseif event == "monitor_resize" and a == anzeige then
+    local neuB, neuH = bild.getSize()
+    if neuB ~= breite or neuH ~= hoehe then anzeigeSetzen(a) end
+    return
+  elseif event == "peripheral_detach" then
+    if a == anzeige then anzeigePruefen() end
   end
-  if NUR_VORN[event] then return weiter(vorn, event, a, b, c, ...) end
   local absender
   if event == "bomber_lokal" then
     absender, event, a = a, "rednet_message", ICH
+  elseif event == "bomber_groesse" then
+    event = "term_resize"
   end
   for _, app in ipairs({ table.unpack(apps) }) do
     if app.id ~= absender and not (FUER_MONITOR[event] and not monitorErlaubt(app, a)) then
@@ -1066,8 +1767,9 @@ while not ende do
   end
 end
 
+if anzeige ~= "terminal" then anzeigeSetzen("terminal") end
 if vorn and vorn.win then vorn.win.setVisible(false) end
-term.redirect(bild)
+term.redirect(terminal)
 term.setBackgroundColor(colors.black)
 term.setTextColor(colors.white)
 term.clear()

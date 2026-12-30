@@ -1,5 +1,5 @@
--- SCHUTZ FUER FUNKBEFEHLE, wird vom Updater geladen, wenn ein Passwort gesetzt ist
--- Nachrichten bekommen ein Siegel (SHA-256), das ohne Passwort niemand nachmachen kann
+-- SCHUTZ FUER FUNKBEFEHLE, wird vom Updater geladen, wenn eine Netzwerk-Adresse eingetragen ist
+-- Nachrichten bekommen ein Siegel (SHA-256), das ohne die Adresse niemand nachmachen kann
 local passwort = ...
 
 local K = {}

@@ -50,7 +50,7 @@ local sicher = -100  -- wann REBOOT zum ersten Mal gedrueckt wurde
 
 local function zeit(s) return string.format("%d:%02d", math.floor(s / 60), math.floor(s) % 60) end
 
--- Schutz durch das gemeinsame Passwort. "bomber" kommt vom Updater, ohne Passwort gilt alles als echt
+-- Schutz durch die Netzwerk-Adresse. "bomber" kommt vom Updater, ohne Adresse gilt alles als echt
 local function signiert(n) return bomber and bomber.unterschreiben(n) or n end
 
 local function senden(befehl, wert)

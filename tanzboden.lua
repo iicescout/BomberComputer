@@ -209,7 +209,7 @@ local function menue()
 end
 
 -- ---------- Ablauf ----------
--- Schutz durch das gemeinsame Passwort. "bomber" kommt vom Updater, ohne Passwort gilt alles als echt
+-- Schutz durch die Netzwerk-Adresse. "bomber" kommt vom Updater, ohne Adresse gilt alles als echt
 local function echt(n) return not bomber or (bomber.pruefen(n)) end
 
 local function waehlen(nr)
