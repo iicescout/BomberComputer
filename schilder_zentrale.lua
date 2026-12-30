@@ -63,7 +63,12 @@ local function zeichnen()
   seite = math.min(seite, seiten)
   for i = 1, PRO_SEITE do
     local id = ids[(seite - 1) * PRO_SEITE + i]
-    if id then print(i .. ") " .. schilder[id].text .. "  (ID " .. id .. ")") end
+    if id then
+      local ende = "  (ID " .. id .. ")"
+      local text, platz = schilder[id].text, term.getSize() - 4 - #ende
+      if #text > platz then text = text:sub(1, platz - 2) .. ".." end
+      print(i .. ") " .. text .. ende)
+    end
   end
   print("")
   print("Zahl druecken = Schild aendern")
@@ -92,6 +97,22 @@ local function farbeFragen()
   end
 end
 
+-- Fragt einen Text nach dem anderen ab. Mehrere blendet das Schild im Wechsel ein und aus
+local function textFragen(alt)
+  print("Jetzt: " .. alt)
+  print("Mehrere Texte wechseln sich ab.")
+  print("")
+  write("Text 1 (Enter = gleich): ")
+  local texte = { read() }
+  if not texte[1]:find("%S") then return alt end
+  while true do
+    write("Text " .. #texte + 1 .. " (Enter = fertig): ")
+    local text = read()
+    if not text:find("%S") then return table.concat(texte, " | ") end
+    texte[#texte + 1] = text
+  end
+end
+
 -- Wartet bis zu 4 Sekunden, bis das Schild die neuen Werte zurueckmeldet
 local function bestaetigt(id, text, farbe)
   for _ = 1, 20 do
@@ -114,10 +135,7 @@ local function bedienen()
     if id then
       tippt = true
       kopf("SCHILD AENDERN")
-      print("Alter Name: " .. schilder[id].text)
-      write("Neuer Name (Enter = gleich): ")
-      local text = read()
-      if not text:find("%S") then text = schilder[id].text end
+      local text = textFragen(schilder[id].text)
       print("")
       print("weiss, orange, gelb, hellgruen, gruen,")
       print("hellblau, tuerkis, blau, lila, rot,")

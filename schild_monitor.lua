@@ -1,10 +1,12 @@
 -- RAUMSCHILD MIT FUNK (als startup.lua speichern)
 -- ===== HIER ANPASSEN =====
-local TEXT        = "Energy Speicher"
+local TEXT        = "Energy Speicher"  -- mehrere Texte im Wechsel: "Energy Speicher | Etage 1"
 local MODUS       = "rgb"     -- "rgb" = Regenbogen, "fest" = feste Farbe
 local SCHRIFT     = "yellow"  -- Schriftfarbe bei "fest"
 local HINTERGRUND = "black"
 local TEMPO       = 5         -- Sekunden pro Regenbogen-Durchlauf bei "rgb"
+local ANZEIGE     = 4         -- Sekunden, die jeder Text stehen bleibt (bei mehreren Texten)
+local BLENDE      = 1         -- Sekunden zum Einblenden und zum Ausblenden
 -- Farben: white, orange, yellow, lime, green, lightBlue, cyan, blue,
 --         purple, red, gray, black. SCHRIFT geht auch als "#ff8800"
 -- =========================
@@ -40,27 +42,6 @@ local function umbrechen(text, breite)
   return zeilen
 end
 
--- Eigene Farben und Regenbogen laufen ueber den Farbplatz "magenta"
-local function regenbogen(mon)
-  local h = (os.clock() / TEMPO % 1) * 6
-  local x = 1 - math.abs(h % 2 - 1)
-  local stufen = { { 1, x, 0 }, { x, 1, 0 }, { 0, 1, x }, { 0, x, 1 }, { x, 0, 1 }, { 1, 0, x } }
-  local f = stufen[math.floor(h) + 1]
-  mon.setPaletteColor(colors.magenta, f[1], f[2], f[3])
-end
-
-local function schriftfarbe(mon)
-  local hex = schild.farbe:match("^#(%x%x%x%x%x%x)$")
-  if hex then
-    mon.setPaletteColor(colors.magenta, tonumber(hex, 16))
-    return colors.magenta
-  elseif schild.farbe == "rgb" then
-    regenbogen(mon)
-    return colors.magenta
-  end
-  return colors[schild.farbe] or colors.white
-end
-
 -- ---------- Design, in allen BomberComputer-Scripts gleich ----------
 local DESIGN = {
   [colors.black] = 0x12151C, [colors.gray] = 0x39414F, [colors.lightGray] = 0x96A0B0,
@@ -71,6 +52,50 @@ local DESIGN = {
 local function designSetzen(ziel)
   if not (ziel.isColor and ziel.isColor()) then return end
   for farbe, wert in pairs(DESIGN) do ziel.setPaletteColor(farbe, wert) end
+end
+
+-- ---------- Texte im Wechsel ----------
+local texte, nr, seit = {}, 1, 0  -- alle Texte, welcher gerade dran ist und seit wann
+
+local function texteLesen()
+  texte, nr, seit = {}, 1, os.clock()
+  for text in schild.text:gmatch("[^|]+") do
+    if text:find("%S") then texte[#texte + 1] = text end
+  end
+  if #texte == 0 then texte[1] = schild.text end
+end
+
+-- 0 = unsichtbar, 1 = volle Farbe
+local function helligkeit()
+  if #texte == 1 then return 1 end
+  local t = os.clock() - seit
+  return math.max(0, math.min(1, t / BLENDE, (ANZEIGE + 2 * BLENDE - t) / BLENDE))
+end
+
+local function zerlegen(wert)
+  return { math.floor(wert / 65536) / 255, math.floor(wert / 256) % 256 / 255, wert % 256 / 255 }
+end
+local function farbwert(farbe)
+  if DESIGN[farbe] then return zerlegen(DESIGN[farbe]) end
+  return { term.nativePaletteColor(farbe) }
+end
+
+local function regenbogen()
+  local h = (os.clock() / TEMPO % 1) * 6
+  local x = 1 - math.abs(h % 2 - 1)
+  local stufen = { { 1, x, 0 }, { x, 1, 0 }, { 0, 1, x }, { 0, x, 1 }, { x, 0, 1 }, { 1, 0, x } }
+  return stufen[math.floor(h) + 1]
+end
+
+-- Die Schrift nutzt den Farbplatz "magenta". Zum Blenden wandert er zur Hintergrundfarbe
+local function schriftfarbe()
+  local hex = schild.farbe:match("^#(%x%x%x%x%x%x)$")
+  local ziel = schild.farbe == "rgb" and regenbogen() or hex and zerlegen(tonumber(hex, 16))
+    or farbwert(colors[schild.farbe] or colors.white)
+  local grund, hell = farbwert(colors[HINTERGRUND] or colors.black), helligkeit()
+  local f = {}
+  for i = 1, 3 do f[i] = grund[i] + (ziel[i] - grund[i]) * hell end
+  return f
 end
 
 -- Leert den Bildschirm und schreibt die Titelleiste
@@ -93,25 +118,31 @@ local monitore = {}
 
 local function beschreiben(mon)
   designSetzen(mon)
+  mon.setPaletteColor(colors.magenta, table.unpack(schriftfarbe()))
   -- Groesste Schrift suchen, bei der alles draufpasst, jeder Monitor fuer sich
   local zeilen, b, h
   for stufe = 10, 1, -1 do
     mon.setTextScale(stufe / 2)
     b, h = mon.getSize()
-    zeilen = umbrechen(schild.text, b)
+    zeilen = umbrechen(texte[nr], b)
     if zeilen and #zeilen <= h then break end
     zeilen = nil
   end
-  zeilen = zeilen or { schild.text:sub(1, b) }
+  zeilen = zeilen or { texte[nr]:match("^%s*(.*)"):sub(1, b) }
 
   mon.setBackgroundColor(colors[HINTERGRUND] or colors.black)
-  mon.setTextColor(schriftfarbe(mon))
+  mon.setTextColor(colors.magenta)
   mon.clear()
   local oben = math.floor((h - #zeilen) / 2)
   for i, zeile in ipairs(zeilen) do
     mon.setCursorPos(math.floor((b - #zeile) / 2) + 1, oben + i)
     mon.write(zeile)
   end
+end
+
+local function alleBeschreiben()
+  -- pcall: ein gerade abgebauter Monitor darf die anderen nicht stoeren
+  for _, mon in ipairs(monitore) do pcall(beschreiben, mon) end
 end
 
 local function zeichnen()
@@ -126,8 +157,8 @@ local function zeichnen()
     return
   end
   print("Monitore: " .. #monitore)
-  -- pcall: ein gerade abgebauter Monitor darf die anderen nicht stoeren
-  for _, mon in ipairs(monitore) do pcall(beschreiben, mon) end
+  if #texte > 1 then print("Texte im Wechsel: " .. #texte) end
+  alleBeschreiben()
 end
 
 -- Schutz durch die Netzwerk-Adresse. "bomber" kommt vom Updater, ohne Adresse gilt alles als echt
@@ -139,21 +170,40 @@ local function melden()
   end
 end
 
+-- Wann sich das naechste Mal etwas bewegt. nil = ein Text in fester Farbe steht einfach still
+local function naechsterTakt()
+  if #texte > 1 then
+    if helligkeit() < 1 then return os.startTimer(0.05) end
+    if schild.farbe ~= "rgb" then
+      return os.startTimer(math.max(0.05, seit + BLENDE + ANZEIGE - os.clock()))
+    end
+  end
+  return schild.farbe == "rgb" and os.startTimer(0.1) or nil
+end
+
+local function bewegen()
+  if #texte > 1 and os.clock() - seit >= ANZEIGE + 2 * BLENDE then
+    nr, seit = nr % #texte + 1, os.clock()
+    return alleBeschreiben()
+  end
+  local f = schriftfarbe()
+  for _, mon in ipairs(monitore) do pcall(mon.setPaletteColor, colors.magenta, f[1], f[2], f[3]) end
+end
+
+texteLesen()
 zeichnen()
 melden()
 local timer = os.startTimer(3)
-local farbTimer = schild.farbe == "rgb" and os.startTimer(0.1) or nil  -- nur der Regenbogen braucht ihn
+local takt = naechsterTakt()
 
 while true do
   local event, a, nachricht, protokoll = os.pullEvent()
   if event == "timer" and a == timer then
     melden()
     timer = os.startTimer(3)
-  elseif event == "timer" and farbTimer and a == farbTimer then
-    if schild.farbe == "rgb" then
-      for _, mon in ipairs(monitore) do pcall(regenbogen, mon) end
-    end
-    farbTimer = schild.farbe == "rgb" and os.startTimer(0.1) or nil
+  elseif event == "timer" and takt and a == takt then
+    bewegen()
+    takt = naechsterTakt()
   elseif event == "peripheral" or event == "peripheral_detach" then
     peripheral.find("modem", rednet.open)
     zeichnen()
@@ -165,8 +215,9 @@ while true do
     local f = fs.open(DATEI, "w")
     f.write(textutils.serialize(schild))
     f.close()
+    texteLesen()
     zeichnen()
     melden()
-    if schild.farbe == "rgb" and not farbTimer then farbTimer = os.startTimer(0.1) end
+    takt = naechsterTakt()
   end
 end

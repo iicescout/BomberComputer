@@ -1,3 +1,7 @@
+31.12.2026 00:22 Uhr  Raumschild mit Textwechsel
+- Mehrere Texte pro Schild, sie blenden weich aus und ein
+- Eingeben in der Schilder-Zentrale: Text 1, Text 2 und so weiter
+
 31.12.2026 00:18 Uhr  Raumschild auf allen Monitoren
 - Das Schild schreibt auf jeden Monitor, auch ueber Kabel und Modems
 - Neue Monitore werden sofort erkannt, die Schrift passt sich einzeln an
