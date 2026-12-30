@@ -26,13 +26,13 @@ end
 
 peripheral.find("modem", rednet.open)
 
--- Verteilt die Woerter auf Zeilen, nil wenn ein Wort zu lang ist
-local function umbrechen(text, breite)
+-- Verteilt die Woerter auf Zeilen, nil wenn ein Wort zu lang ist. laenge misst einen Text
+local function umbrechen(text, breite, laenge)
   local zeilen, zeile = {}, ""
   for wort in text:gmatch("%S+") do
-    if #wort > breite then return nil end
+    if laenge(wort) > breite then return nil end
     if zeile == "" then zeile = wort
-    elseif #zeile + 1 + #wort <= breite then zeile = zeile .. " " .. wort
+    elseif laenge(zeile .. " " .. wort) <= breite then zeile = zeile .. " " .. wort
     else
       zeilen[#zeilen + 1] = zeile
       zeile = wort
@@ -138,7 +138,7 @@ local function schriftSuchen(mon, text)
     if groesste and stufe * 2 < groesste then break end
     mon.setTextScale(stufe / 2)
     local b, h = mon.getSize()
-    local zeilen = umbrechen(text, b)
+    local zeilen = umbrechen(text, b, string.len)
     if zeilen and #zeilen <= h then
       groesste = groesste or stufe
       local guete = genauigkeit(zeilen, b, h)
@@ -148,15 +148,131 @@ local function schriftSuchen(mon, text)
       if guete == 3 then break end
     end
   end
-  mon.setTextScale((beste and beste.stufe or 1) / 2)
+  local skala = (beste and beste.stufe or 1) / 2
+  mon.setTextScale(skala)
   local b, h = mon.getSize()
-  return beste and beste.zeilen or { text:match("^%s*(.*)"):sub(1, b) }, b, h
+  return beste and beste.zeilen or { text:match("^%s*(.*)"):sub(1, b) }, b, h, skala
+end
+
+-- ---------- Schrift aus Bildpunkten ----------
+-- Normale Buchstaben gehen nur in feste Felder und sitzen deshalb oft einen halben daneben.
+-- Darum wird der Text aus kleinen Punkten gezeichnet: jedes Feld hat davon 2 x 3.
+-- Je Zeichen 5 Spalten von links nach rechts, das unterste Bit ist oben
+local PUNKTE_MAX = 4  -- hoechstens so viele Bildpunkte pro Schriftpunkt, 0 = normale Buchstaben
+local GLYPHEN, nummer = {}, 32
+local function glyphe(code, hex)
+  local spalten = {}
+  for paar in hex:gmatch("%x%x") do spalten[#spalten + 1] = tonumber(paar, 16) end
+  if code ~= 32 then
+    while spalten[#spalten] == 0 do table.remove(spalten) end
+    while spalten[1] == 0 do table.remove(spalten, 1) end
+  else
+    spalten = { 0, 0, 0 }
+  end
+  GLYPHEN[code] = spalten
+end
+for hex in ([[
+  0000000000 00005F0000 0007000700 147F147F14 242A7F2A12 2313086462 3649562050 0008070300
+  001C224100 0041221C00 2A1C7F1C2A 08083E0808 0080703000 0808080808 0000606000 2010080402
+  3E5149453E 00427F4000 7249494946 2141494D33 1814127F10 2745454539 3C4A494931 4121110907
+  3649494936 464949291E 0000140000 0040340000 0008142241 1414141414 0041221408 0201590906
+  3E415D594E 7C1211127C 7F49494936 3E41414122 7F4141413E 7F49494941 7F09090901 3E41415173
+  7F0808087F 00417F4100 2040413F01 7F08142241 7F40404040 7F021C027F 7F0408107F 3E4141413E
+  7F09090906 3E4151215E 7F09192946 2649494932 03017F0103 3F4040403F 1F2040201F 3F4038403F
+  6314081463 0304780403 6159494D43 007F414141 0204081020 004141417F 0402010204 4040404040
+  0003070800 2054547840 7F28444438 3844444428 384444287F 3854545418 00087E0902 18A4A49C78
+  7F08040478 00447D4000 2040403D00 7F10284400 00417F4000 7C04780478 7C08040478 3844444438
+  FC18242418 18242418FC 7C08040408 4854545424 04043F4424 3C4040207C 1C2040201C 3C4030403C
+  4428102844 4C9090907C 4464544C44 0008364100 0000770000 0041360800 0201020402
+]]):gmatch("%x+") do
+  glyphe(nummer, hex)
+  nummer = nummer + 1
+end
+for code, hex in pairs({ [228] = "2055545578", [246] = "3845444538", [252] = "3C4140217C",
+  [196] = "7815141578", [214] = "3D4242423D", [220] = "3D4040403D", [223] = "7E01494E30" }) do
+  glyphe(code, hex)
+end
+
+-- Alle Spalten einer Zeile, zwischen den Buchstaben bleibt eine frei
+local function spaltenVon(text)
+  local spalten = {}
+  for i = 1, #text do
+    if i > 1 then spalten[#spalten + 1] = 0 end
+    for _, wert in ipairs(GLYPHEN[text:byte(i)]) do spalten[#spalten + 1] = wert end
+  end
+  return spalten
+end
+local function punktLaenge(text) return #spaltenVon(text) end
+
+-- true, wenn der Text gezeichnet ist. normalB = Breite des Monitors bei normalen Buchstaben
+local function punkteZeichnen(mon, text, normalB)
+  for i = 1, #text do if not GLYPHEN[text:byte(i)] then return false end end
+  mon.setTextScale(0.5)
+  local b, h = mon.getSize()
+  local breit, hoch = b * 2, h * 3
+  local zeilen, k
+  for versuch = PUNKTE_MAX, 1, -1 do
+    zeilen = umbrechen(text, math.floor((breit - 2) / versuch), punktLaenge)
+    if zeilen and (#zeilen * 10 - 2) * versuch <= hoch - 2 then k = versuch break end
+  end
+  -- Auf winzigen Monitoren sind normale Buchstaben groesser und besser lesbar
+  local normal = breit / (normalB * 6)
+  if not k or k < normal / 2 then return false end
+
+  -- Oberster und unterster Punkt des ganzen Texts, damit die Mitte wirklich stimmt
+  local bild, oben, unten = {}, math.huge, 0
+  for i, zeile in ipairs(zeilen) do
+    local spalten = spaltenVon(zeile)
+    local links = math.floor((breit - #spalten * k) / 2)
+    for s, wert in ipairs(spalten) do
+      for bit = 0, 7 do
+        if math.floor(wert / 2 ^ bit) % 2 == 1 then
+          local y = ((i - 1) * 10 + bit) * k
+          oben, unten = math.min(oben, y), math.max(unten, y + k)
+          for dy = 0, k - 1 do
+            local reihe = bild[y + dy] or {}
+            bild[y + dy] = reihe
+            for dx = 0, k - 1 do reihe[links + (s - 1) * k + dx] = true end
+          end
+        end
+      end
+    end
+  end
+
+  local grund, schrift = colors.toBlit(colors[HINTERGRUND] or colors.black), colors.toBlit(colors.magenta)
+  local versatz = oben - math.floor((hoch - (unten - oben)) / 2)
+  local leer = {}
+  mon.setBackgroundColor(colors[HINTERGRUND] or colors.black)
+  mon.clear()
+  for zy = 0, h - 1 do
+    local r1 = bild[zy * 3 + versatz] or leer
+    local r2 = bild[zy * 3 + 1 + versatz] or leer
+    local r3 = bild[zy * 3 + 2 + versatz] or leer
+    if r1 ~= leer or r2 ~= leer or r3 ~= leer then
+      local zeichen, vorn, hinten = {}, {}, {}
+      for zx = 0, b - 1 do
+        local x = zx * 2
+        local wert = (r1[x] and 1 or 0) + (r1[x + 1] and 2 or 0) + (r2[x] and 4 or 0)
+          + (r2[x + 1] and 8 or 0) + (r3[x] and 16 or 0)
+        -- Der sechste Punkt geht nur mit vertauschten Farben
+        local umgekehrt = r3[x + 1]
+        zeichen[zx + 1] = string.char(128 + (umgekehrt and 31 - wert or wert))
+        vorn[zx + 1] = umgekehrt and grund or schrift
+        hinten[zx + 1] = umgekehrt and schrift or grund
+      end
+      mon.setCursorPos(1, zy + 1)
+      mon.blit(table.concat(zeichen), table.concat(vorn), table.concat(hinten))
+    end
+  end
+  return true
 end
 
 local function beschreiben(mon)
   designSetzen(mon)
   mon.setPaletteColor(colors.magenta, table.unpack(schriftfarbe()))
-  local zeilen, b, h = schriftSuchen(mon, texte[nr])
+  local zeilen, b, h, skala = schriftSuchen(mon, texte[nr])
+  if punkteZeichnen(mon, texte[nr], b) then return end
+  mon.setTextScale(skala)
 
   mon.setBackgroundColor(colors[HINTERGRUND] or colors.black)
   mon.setTextColor(colors.magenta)

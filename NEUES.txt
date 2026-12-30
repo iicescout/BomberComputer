@@ -1,3 +1,6 @@
+31.12.2026 00:33 Uhr  Raumschild mit feiner Schrift
+- Der Text wird aus kleinen Punkten gezeichnet und sitzt wirklich mittig
+
 31.12.2026 00:28 Uhr  Raumschild genau in der Mitte
 - Die Schriftgroesse wird so gewaehlt, dass der Text mittig sitzt
 
