@@ -22,7 +22,7 @@ Zum Wechseln: `delete updater_wahl` und `reboot`.
 | `musik_fernbedienung` | Player vom Pocket Computer aus steuern (Funkmodem nötig) |
 | `fissionreactor_mekansim` | Anzeige und Notabschaltung für den Mekanism Fission Reactor |
 | `fusionreactor_mekanism` | Regelt Reaktivität und Einspritzrate beim Fusionsreaktor (Better Fusion Reactor) von selbst |
-| `schild_monitor` | Raumschild über einer Tür |
+| `schild_monitor` | Raumschild, auf beliebig vielen Monitoren gleichzeitig |
 | `schilder_zentrale` | Raumschilder per Funk ändern |
 | `info_zentrale` | Übersicht über Farmen, Reaktor und Energiespeicher |
 | `energy_verbinder_info` | Misst den Energiespeicher und funkt die Werte |

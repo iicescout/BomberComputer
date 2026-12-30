@@ -88,20 +88,12 @@ local function kopf(titel)
   term.setCursorPos(1, 3)
 end
 
-local function zeichnen()
-  kopf("RAUMSCHILD")
-  print("Text: " .. schild.text)
-  print("ID:   " .. os.getComputerID())
-  print("Funk: " .. (rednet.isOpen() and "an" or "kein Modem"))
+-- Alle Monitore: direkt am Computer und ueber Kabel mit Modems
+local monitore = {}
 
-  local mon = peripheral.find("monitor")
-  if not mon then
-    print("Kein Monitor gefunden!")
-    return
-  end
-
+local function beschreiben(mon)
   designSetzen(mon)
-  -- Groesste Schrift suchen, bei der alles draufpasst
+  -- Groesste Schrift suchen, bei der alles draufpasst, jeder Monitor fuer sich
   local zeilen, b, h
   for stufe = 10, 1, -1 do
     mon.setTextScale(stufe / 2)
@@ -120,6 +112,22 @@ local function zeichnen()
     mon.setCursorPos(math.floor((b - #zeile) / 2) + 1, oben + i)
     mon.write(zeile)
   end
+end
+
+local function zeichnen()
+  monitore = { peripheral.find("monitor") }
+  kopf("RAUMSCHILD")
+  print("Text: " .. schild.text)
+  print("ID:   " .. os.getComputerID())
+  print("Funk: " .. (rednet.isOpen() and "an" or "kein Modem"))
+
+  if #monitore == 0 then
+    print("Kein Monitor gefunden!")
+    return
+  end
+  print("Monitore: " .. #monitore)
+  -- pcall: ein gerade abgebauter Monitor darf die anderen nicht stoeren
+  for _, mon in ipairs(monitore) do pcall(beschreiben, mon) end
 end
 
 -- Schutz durch die Netzwerk-Adresse. "bomber" kommt vom Updater, ohne Adresse gilt alles als echt
@@ -142,10 +150,11 @@ while true do
     melden()
     timer = os.startTimer(3)
   elseif event == "timer" and farbTimer and a == farbTimer then
-    local mon = schild.farbe == "rgb" and peripheral.find("monitor")
-    if mon then regenbogen(mon) end
+    if schild.farbe == "rgb" then
+      for _, mon in ipairs(monitore) do pcall(regenbogen, mon) end
+    end
     farbTimer = schild.farbe == "rgb" and os.startTimer(0.1) or nil
-  elseif event == "peripheral" then
+  elseif event == "peripheral" or event == "peripheral_detach" then
     peripheral.find("modem", rednet.open)
     zeichnen()
   elseif event == "rednet_message" and protokoll == PROTOKOLL

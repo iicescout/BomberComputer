@@ -1,3 +1,7 @@
+31.12.2026 00:18 Uhr  Raumschild auf allen Monitoren
+- Das Schild schreibt auf jeden Monitor, auch ueber Kabel und Modems
+- Neue Monitore werden sofort erkannt, die Schrift passt sich einzeln an
+
 30.12.2026 07:02 Uhr  BomberOS 2.0 Haupt-Computer
 - Neues Script bomber_os: ein Computer verwaltet alle anderen
 - Bedienung komplett am Monitor, mit Bildschirm-Tastatur
