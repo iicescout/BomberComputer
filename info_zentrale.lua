@@ -152,7 +152,15 @@ local function computerMerken(n)
   if type(n.id) ~= "number" or type(n.script) ~= "string" or not n.script:find("^[%w_%-]+$") then return end
   local name = type(n.name) == "string" and n.name:gsub("%c", " ") or nil
   local alt = computer[n.id]
-  computer[n.id] = { script = n.script, name = name, summe = n.summe, letzte = os.clock(), fremd = n.fremd }
+  -- Mit BomberOS laufen auf einem Computer mehrere Scripts
+  local extra = {}
+  for _, e in ipairs(type(n.extra) == "table" and n.extra or {}) do
+    if type(e) == "table" and type(e.script) == "string" then
+      extra[#extra + 1] = { script = e.script, name = name, summe = e.summe, letzte = os.clock(), fremd = n.fremd }
+    end
+  end
+  computer[n.id] = { script = n.script, name = name, summe = n.summe, letzte = os.clock(), fremd = n.fremd,
+    extra = extra }
   if not alt or alt.script ~= n.script or alt.name ~= name then computerSichern() end
 end
 
@@ -259,14 +267,24 @@ local function veraltet(c)
   return laeuft(c) and c.summe ~= nil and summen[c.script] ~= nil and c.summe ~= summen[c.script]
 end
 
+-- true, wenn auf diesem Computer irgendein Script veraltet ist
+local function etwasVeraltet(c)
+  for _, e in ipairs(c.extra or {}) do
+    if veraltet(e) then return true end
+  end
+  return veraltet(c)
+end
+
 -- Alle Computer mit diesem Script, nach Namen sortiert
 local function computerMit(script)
   local liste, an, alt = {}, 0, 0
-  for id, c in pairs(computer) do
-    if c.script == script then
-      liste[#liste + 1] = { id = id, c = c, titel = c.name or "Computer " .. id }
-      if laeuft(c) then an = an + 1 end
-      if veraltet(c) then alt = alt + 1 end
+  for id, haupt in pairs(computer) do
+    for _, c in ipairs({ haupt, table.unpack(haupt.extra or {}) }) do
+      if c.script == script then
+        liste[#liste + 1] = { id = id, c = c, titel = c.name or "Computer " .. id }
+        if laeuft(c) then an = an + 1 end
+        if veraltet(c) then alt = alt + 1 end
+      end
     end
   end
   table.sort(liste, function(a, b)
@@ -288,7 +306,7 @@ end
 local function veralteteZiele()
   local ziele, anzahl = {}, 0
   for id, c in pairs(computer) do
-    if veraltet(c) and not NUR_VON_HAND[c.script] then
+    if etwasVeraltet(c) and not NUR_VON_HAND[c.script] then
       ziele[id] = true
       anzahl = anzahl + 1
     end
@@ -553,7 +571,7 @@ local function checkliste()
   if next(summen) then
     local aktuell = true
     for _, c in pairs(computer) do
-      if veraltet(c) then aktuell = false end
+      if etwasVeraltet(c) then aktuell = false end
     end
     pruefen("Update", aktuell)
   elseif versucht then dazu("Update", "unbekannt", colors.orange)  -- GitHub nicht erreichbar
@@ -740,7 +758,7 @@ local function empfangen()
   end
 end
 
--- Die Infozentrale hoert sich selbst nicht, deshalb traegt sie sich selbst ein
+-- Die Infozentrale hoert sich selbst nicht, deshalb traegt sie sich selbst ein (BomberOS macht das von allein)
 local eigeneSumme = pruefsumme(dateiLesen("info_zentrale.lua") or "")
 
 local function bedienen()
@@ -761,8 +779,10 @@ end
 
 local function anzeigen()
   while true do
-    computerMerken({ id = os.getComputerID(), script = "info_zentrale", name = os.getComputerLabel(),
-      summe = eigeneSumme })
+    if not BOMBER_OS then
+      computerMerken({ id = os.getComputerID(), script = "info_zentrale", name = os.getComputerLabel(),
+        summe = eigeneSumme })
+    end
     speicher = speicherLesen()
     if not speicher and os.clock() - funk.letzte < TIMEOUT then speicher = funk.wert end
     zeichnen()

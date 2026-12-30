@@ -1,3 +1,10 @@
+30.12.2026 06:26 Uhr  BomberOS ist da
+- Desktop, Taskleiste und mehrere Programme auf einem Computer
+- Einschalten: beim Start des Updaters O druecken
+- Jedes Programm kann seinen eigenen Monitor bekommen
+- F1 = Desktop, F2 = naechstes Programm
+- Reaktor-Computer laufen zur Sicherheit weiter ohne BomberOS
+
 28.12.2026 20:52 Uhr  Fusionsreaktor wieder bis Rate 500
 - Die Einspritzrate darf wieder bis 500 steigen
 

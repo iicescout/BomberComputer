@@ -32,6 +32,13 @@ Zum Wechseln: `delete updater_wahl` und `reboot`.
 Eigene Einstellungen bleiben auf dem Computer und werden von Updates nicht überschrieben:
 `farmen_config` (Farmen und Relays) und `detector_spieler` (Spielernamen).
 
+## BomberOS (freiwillig)
+
+Beim Start des Updaters `O` drücken, noch einmal `O` schaltet es wieder aus. Der Computer bekommt einen
+Desktop mit Taskleiste und kann mehrere Scripts gleichzeitig ausführen, zum Beispiel `farm_haupt` und
+`player_detector`. Unter „Programme“ lassen sich Scripts installieren und Monitore zuteilen.
+`F1` zeigt den Desktop, `F2` das nächste Programm. Die beiden Reaktor-Scripts laufen immer ohne BomberOS.
+
 ## Ausfallsicherheit
 
 Stürzt ein Script ab, startet der Updater es nach 3 Sekunden neu. Stürzt eine neue Version gleich nach

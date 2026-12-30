@@ -55,6 +55,8 @@ local PASSWORT_DATEI = "bomber_passwort"
 local passwort = lesen(PASSWORT_DATEI)
 if passwort == "" then passwort = nil end
 
+local schutzCode
+
 local function schutzLaden()
   if not passwort then return end
   local datei = "bomber_schutz.lua"
@@ -65,7 +67,8 @@ local function schutzLaden()
     print("Schutz nicht ladbar, Funkbefehle sind gesperrt.")
     return
   end
-  _G.bomber = load(inhalt, "@" .. datei, "t", _ENV)(passwort)
+  schutzCode = load(inhalt, "@" .. datei, "t", _ENV)
+  _G.bomber = schutzCode(passwort)
   -- Fuer Starts ohne Internet aufheben, wenn genug Platz ist
   if inhalt ~= alt and #inhalt - #(alt or "") + 1000 < fs.getFreeSpace("/") then schreiben(datei, inhalt) end
 end
@@ -160,6 +163,46 @@ local function aktualisieren(name)
   return true
 end
 
+-- ---------- BomberOS (freiwillig): Desktop und mehrere Programme auf einem Computer ----------
+local OS_AN = "os_an"
+-- Bei den Reaktoren darf nichts dazwischenkommen, sie laufen immer allein
+local NUR_ALLEIN = { fissionreactor_mekansim = true, fusionreactor_mekanism = true }
+local kontext  -- gemeinsame Daten mit BomberOS, nil = laeuft ohne
+
+-- Holt eine Datei, ohne Internet oder ohne Neues die gespeicherte. Zweiter Wert: auf dem neuesten Stand
+local function besorgen(datei)
+  local alt = lesen(datei)
+  if gleich and alt then return alt, true end
+  local neu = herunterladen(datei)
+  if not neu or not neu:find("%S") or not load(neu, "@" .. datei, "t", {}) then return alt, false end
+  if neu == alt then return neu, true end
+  if #neu - #(alt or "") + 4000 > fs.getFreeSpace("/") then return neu, false end
+  schreiben(datei, neu)
+  return neu, true
+end
+
+local function osLaden(haupt)
+  local text, aktuell = besorgen("bomber_os.lua")
+  local start = text and load(text, "@bomber_os.lua", "t", _ENV)
+  if not start then
+    print("BomberOS nicht ladbar, starte ohne.")
+    return
+  end
+  kontext = { haupt = haupt, stand = stand, osText = text, text = {}, extra = {}, passwort = passwort ~= nil,
+    lesen = lesen, schreiben = schreiben, herunterladen = herunterladen, pruefsumme = pruefsumme,
+    -- Eigene Pruefung je Programm, sonst gilt dieselbe Nachricht beim zweiten als wiederholt
+    schutz = function() return schutzCode and schutzCode(passwort) or bomber end }
+  local cfg = textutils.unserialize(lesen("os_apps") or "")
+  for name in pairs(type(cfg) == "table" and type(cfg.apps) == "table" and cfg.apps or {}) do
+    local inhalt, neu = besorgen(name .. ".lua")
+    kontext.text[name] = inhalt
+    aktuell = aktuell and neu
+  end
+  -- Beim naechsten Start noch einmal versuchen
+  if not aktuell and fs.exists("updater_stand") then fs.delete("updater_stand") end
+  return start
+end
+
 -- ---------- Meldung an die Infozentrale ----------
 local FUNK = "bombernetz"
 
@@ -182,7 +225,10 @@ local function melden(script)
     local event, a, n, protokoll = os.pullEvent()
     if event == "timer" and a == timer then
       bruecke = modemsOeffnen()
-      if rednet.isOpen() then
+      if kontext and not kontext.hauptAus then
+        kontext.senden(bomber.unterschreiben({ typ = "status", id = os.getComputerID(), nr = os.epoch("utc"),
+          script = script, name = os.getComputerLabel(), summe = summe, extra = kontext.extra }))
+      elseif not kontext and rednet.isOpen() then
         rednet.broadcast(bomber.unterschreiben({ typ = "status", id = os.getComputerID(), nr = os.epoch("utc"),
           script = script, name = os.getComputerLabel(), summe = summe }), FUNK)
       end
@@ -214,24 +260,47 @@ if name then
   print("")
   if bomber.kennung then print("Passwort-Kennung: " .. bomber.kennung .. " (muss ueberall gleich sein)") end
   print("P = Passwort " .. (passwort and "aendern" or "setzen"))
+  local darf, gedrueckt = not NUR_ALLEIN[name], false
+  if darf then print("O = BomberOS " .. (fs.exists(OS_AN) and "ausschalten" or "einschalten")) end
   local timer = os.startTimer(1.5)
   repeat
     local event, a = os.pullEvent()
     if event == "char" and a:lower() == "p" then passwortSetzen() end
+    if event == "char" and a:lower() == "o" and darf and not gedrueckt then
+      gedrueckt = true  -- nur einmal, auch wenn die Taste gehalten wird
+      if fs.exists(OS_AN) then fs.delete(OS_AN) else schreiben(OS_AN, "ja") end
+      print("BomberOS ist jetzt " .. (fs.exists(OS_AN) and "an." or "aus."))
+    end
   until event == "timer" and a == timer
+  local osStart = darf and fs.exists(OS_AN) and osLaden(name)
 
   if fs.exists(name .. ".lua") then
     local zurueckgekehrt = false
+    local bildschirm = term.current()
     while true do
       local ok, beendet, start = true, false, os.clock()
       -- Der Waechter fuer Strg+T steht vorn, damit er das Beenden vor dem Script bemerkt
-      parallel.waitForAny(
-        function()
-          os.pullEventRaw("terminate")
-          beendet = true
-        end,
-        function() ok = shell.run(name .. ".lua") end,
-        function() melden(name) end)
+      if osStart then
+        kontext.melden = melden
+        local lief, antwort = pcall(osStart, kontext)
+        if lief then
+          ok = antwort ~= "absturz"
+        else
+          -- BomberOS selbst ist kaputt: das Hauptprogramm laeuft trotzdem weiter
+          term.redirect(bildschirm)
+          kopf("BOMBEROS ABGESTUERZT, WEITER OHNE")
+          print(antwort)
+          osStart, kontext, ok = nil, nil, false
+        end
+      else
+        parallel.waitForAny(
+          function()
+            os.pullEventRaw("terminate")
+            beendet = true
+          end,
+          function() ok = shell.run(name .. ".lua") end,
+          function() melden(name) end)
+      end
       if beendet or ok then break end
 
       local schnell = os.clock() - start < 60
