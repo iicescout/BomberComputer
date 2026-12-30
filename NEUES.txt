@@ -1,3 +1,7 @@
+31.12.2026 00:56 Uhr  Raumschild mit edler Schrift
+- Neue Schrift mit Serifen, wie auf einem alten Tuerschild
+- Kleine Monitore bekommen automatisch eine einfachere Schrift
+
 31.12.2026 00:33 Uhr  Raumschild mit feiner Schrift
 - Der Text wird aus kleinen Punkten gezeichnet und sitzt wirklich mittig
 
