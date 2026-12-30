@@ -116,26 +116,57 @@ end
 -- Alle Monitore: direkt am Computer und ueber Kabel mit Modems
 local monitore = {}
 
+-- Wie genau sitzt der Text in der Mitte? 3 = ganz genau, 2 = nur kuerzere Zeilen sind einen
+-- halben Buchstaben versetzt, 1 = der ganze Text ist versetzt
+local function genauigkeit(zeilen, b, h)
+  local laengste, alle = 0, true
+  for _, zeile in ipairs(zeilen) do
+    laengste = math.max(laengste, #zeile)
+    if (b - #zeile) % 2 == 1 then alle = false end
+  end
+  -- Eine gerade Zeilenzahl passt immer: noetigenfalls bleibt in der Mitte eine Zeile frei
+  local hoch = (h - #zeilen) % 2 == 0 or #zeilen % 2 == 0
+  if not hoch or (b - laengste) % 2 == 1 then return 1 end
+  return alle and 3 or 2
+end
+
+-- Sucht die groesste Schrift, die genau in der Mitte sitzt. Mehr als die Haelfte
+-- der moeglichen Groesse opfert sie dafuer nicht
+local function schriftSuchen(mon, text)
+  local groesste, beste
+  for stufe = 10, 1, -1 do
+    if groesste and stufe * 2 < groesste then break end
+    mon.setTextScale(stufe / 2)
+    local b, h = mon.getSize()
+    local zeilen = umbrechen(text, b)
+    if zeilen and #zeilen <= h then
+      groesste = groesste or stufe
+      local guete = genauigkeit(zeilen, b, h)
+      if not beste or guete > beste.guete then
+        beste = { stufe = stufe, zeilen = zeilen, guete = guete }
+      end
+      if guete == 3 then break end
+    end
+  end
+  mon.setTextScale((beste and beste.stufe or 1) / 2)
+  local b, h = mon.getSize()
+  return beste and beste.zeilen or { text:match("^%s*(.*)"):sub(1, b) }, b, h
+end
+
 local function beschreiben(mon)
   designSetzen(mon)
   mon.setPaletteColor(colors.magenta, table.unpack(schriftfarbe()))
-  -- Groesste Schrift suchen, bei der alles draufpasst, jeder Monitor fuer sich
-  local zeilen, b, h
-  for stufe = 10, 1, -1 do
-    mon.setTextScale(stufe / 2)
-    b, h = mon.getSize()
-    zeilen = umbrechen(texte[nr], b)
-    if zeilen and #zeilen <= h then break end
-    zeilen = nil
-  end
-  zeilen = zeilen or { texte[nr]:match("^%s*(.*)"):sub(1, b) }
+  local zeilen, b, h = schriftSuchen(mon, texte[nr])
 
   mon.setBackgroundColor(colors[HINTERGRUND] or colors.black)
   mon.setTextColor(colors.magenta)
   mon.clear()
   local oben = math.floor((h - #zeilen) / 2)
+  local luecke = #zeilen % 2 == 0 and (h - #zeilen) % 2 == 1
   for i, zeile in ipairs(zeilen) do
-    mon.setCursorPos(math.floor((b - #zeile) / 2) + 1, oben + i)
+    local y = oben + i
+    if luecke and i > #zeilen / 2 then y = y + 1 end
+    mon.setCursorPos(math.floor((b - #zeile) / 2) + 1, y)
     mon.write(zeile)
   end
 end

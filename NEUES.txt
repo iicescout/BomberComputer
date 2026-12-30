@@ -1,3 +1,6 @@
+31.12.2026 00:28 Uhr  Raumschild genau in der Mitte
+- Die Schriftgroesse wird so gewaehlt, dass der Text mittig sitzt
+
 31.12.2026 00:22 Uhr  Raumschild mit Textwechsel
 - Mehrere Texte pro Schild, sie blenden weich aus und ein
 - Eingeben in der Schilder-Zentrale: Text 1, Text 2 und so weiter
