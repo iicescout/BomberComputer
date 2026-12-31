@@ -2,8 +2,8 @@
 -- stand = Versionsnummer, gleich = true, wenn sich seit dem letzten Start nichts geaendert hat
 local stand, gleich, lesen, schreiben, herunterladen = ...
 local WAHL_DATEI = "updater_wahl"
-local HAUPT_OS = "bomber_os"  -- als Script gewaehlt: Haupt-Computer
-local OS_AN = "os_an"         -- da, wenn neben dem Script die kleine Version von BomberOS laeuft
+local HAUPT_OS = "ice_os"  -- als Script gewaehlt: Haupt-Computer
+local OS_AN = "os_an"         -- da, wenn neben dem Script die kleine Version von IceOS laeuft
 -- Bei den Reaktoren darf nichts dazwischenkommen, sie laufen immer allein
 local NUR_ALLEIN = { fissionreactor_mekansim = true, fusionreactor_mekanism = true }
 
@@ -54,7 +54,7 @@ local function auswaehlen()
   end
 end
 
--- ---------- Netzwerk-Adresse: Name.Zahl.Zahl.Zahl, erstellt der Haupt-Computer mit BomberOS ----------
+-- ---------- Netzwerk-Adresse: Name.Zahl.Zahl.Zahl, erstellt der Haupt-Computer mit IceOS ----------
 -- Sie ist zugleich der Schluessel: damit unterschreibt jeder Computer, gesendet wird sie nie
 local ADRESSE_DATEI, PASSWORT_DATEI = "bomber_adresse", "bomber_passwort"
 local adresse = lesen(ADRESSE_DATEI)
@@ -186,8 +186,8 @@ local function aktualisieren(name)
   return true
 end
 
--- ---------- BomberOS: gross auf dem Haupt-Computer, klein neben jedem anderen Script ----------
-local kontext  -- gemeinsame Daten mit BomberOS, nil = laeuft ohne
+-- ---------- IceOS: gross auf dem Haupt-Computer, klein neben jedem anderen Script ----------
+local kontext  -- gemeinsame Daten mit IceOS, nil = laeuft ohne
 
 -- Holt eine Datei, ohne Internet oder ohne Neues die gespeicherte. Zweiter Wert: auf dem neuesten Stand
 local function besorgen(datei)
@@ -210,11 +210,11 @@ end
 
 -- haupt = Script, neben dem die kleine Version laeuft. nil = Haupt-Computer
 local function osLaden(haupt)
-  local text, aktuell = lesen("bomber_os.lua"), true
-  if haupt then text, aktuell = besorgen("bomber_os.lua") end
-  local start = text and load(text, "@bomber_os.lua", "t", _ENV)
+  local text, aktuell = lesen("ice_os.lua"), true
+  if haupt then text, aktuell = besorgen("ice_os.lua") end
+  local start = text and load(text, "@ice_os.lua", "t", _ENV)
   if not start then
-    print("BomberOS nicht ladbar, starte ohne.")
+    print("IceOS nicht ladbar, starte ohne.")
     return
   end
   kontext = { haupt = haupt, stand = stand, osText = text, text = {}, extra = {}, adresse = adresse, geschuetzt = schutzCode ~= nil,
@@ -305,11 +305,20 @@ local function melden(script)
   end
 end
 
-kopf("BOMBERCOMPUTER UPDATER")
+kopf("ICEOS UPDATER")
 print("Version: " .. stand:sub(1, 7))
 schutzLaden()
 bomber.spieler = spieler
+-- IceOS hiess frueher BomberOS: gespeicherte Dateien und die Auswahl uebernehmen
+if fs.exists("bomber_os.lua") then
+  if fs.exists("ice_os.lua") then fs.delete("bomber_os.lua") else fs.move("bomber_os.lua", "ice_os.lua") end
+end
+if fs.exists("bomber_os.alt") then fs.delete("bomber_os.alt") end
 local name = lesen(WAHL_DATEI)
+if name == "bomber_os" then
+  name = HAUPT_OS
+  schreiben(WAHL_DATEI, name)
+end
 if not name then
   name = auswaehlen()
   if name and name ~= HAUPT_OS and not schluessel then
@@ -325,7 +334,7 @@ if name then
   if bomber.kennung then print("Kennung der Adresse: " .. bomber.kennung .. " (muss ueberall gleich sein)") end
   print("A = Adresse " .. (adresse and "aendern" or "eingeben") .. ", W = anderes Script")
   local darf, gedrueckt = not NUR_ALLEIN[name] and name ~= HAUPT_OS, false
-  if darf then print("O = BomberOS " .. (fs.exists(OS_AN) and "ausschalten" or "einschalten")) end
+  if darf then print("O = IceOS " .. (fs.exists(OS_AN) and "ausschalten" or "einschalten")) end
   local timer = os.startTimer(1.5)
   repeat
     local event, a = os.pullEvent()
@@ -337,7 +346,7 @@ if name then
     if event == "char" and a:lower() == "o" and darf and not gedrueckt then
       gedrueckt = true  -- nur einmal, auch wenn die Taste gehalten wird
       if fs.exists(OS_AN) then fs.delete(OS_AN) else schreiben(OS_AN, "ja") end
-      print("BomberOS ist jetzt " .. (fs.exists(OS_AN) and "an." or "aus."))
+      print("IceOS ist jetzt " .. (fs.exists(OS_AN) and "an." or "aus."))
     end
   until event == "timer" and a == timer
   local osStart = darf and fs.exists(OS_AN) and osLaden(name)
@@ -355,9 +364,9 @@ if name then
         if lief then
           ok = antwort ~= "absturz"
         else
-          -- BomberOS selbst ist kaputt: ein Script daneben laeuft trotzdem weiter
+          -- IceOS selbst ist kaputt: ein Script daneben laeuft trotzdem weiter
           term.redirect(bildschirm)
-          kopf("BOMBEROS IST ABGESTUERZT")
+          kopf("ICEOS IST ABGESTUERZT")
           print(antwort)
           osStart, kontext, ok = nil, nil, false
         end

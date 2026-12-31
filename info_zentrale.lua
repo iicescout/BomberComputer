@@ -10,7 +10,7 @@ local TIMEOUT = 3
 local REAKTOR_TIMEOUT = 6
 local PROJEKT = "iicescout/BomberComputer"
 -- Diese Scripts erscheinen nicht unter "Seiten", updaten geht trotzdem
-local AUSGEBLENDET = { bomber_os = true, schild_monitor = true, player_detector = true, fusionreactor_mekanism = true }
+local AUSGEBLENDET = { ice_os = true, bomber_os = true, schild_monitor = true, player_detector = true, fusionreactor_mekanism = true }
 
 peripheral.find("modem", rednet.open)
 if not rednet.isOpen() then error("Kein Modem gefunden!", 0) end
@@ -152,7 +152,7 @@ local function computerMerken(n)
   if type(n.id) ~= "number" or type(n.script) ~= "string" or not n.script:find("^[%w_%-]+$") then return end
   local name = type(n.name) == "string" and n.name:gsub("%c", " ") or nil
   local alt = computer[n.id]
-  -- Mit BomberOS laufen auf einem Computer mehrere Scripts
+  -- Mit IceOS laufen auf einem Computer mehrere Scripts
   local extra = {}
   for _, e in ipairs(type(n.extra) == "table" and n.extra or {}) do
     if type(e) == "table" and type(e.script) == "string" then
@@ -758,7 +758,7 @@ local function empfangen()
   end
 end
 
--- Die Infozentrale hoert sich selbst nicht, deshalb traegt sie sich selbst ein (BomberOS macht das von allein)
+-- Die Infozentrale hoert sich selbst nicht, deshalb traegt sie sich selbst ein (IceOS macht das von allein)
 local eigeneSumme = pruefsumme(dateiLesen("info_zentrale.lua") or "")
 
 local function bedienen()
@@ -779,7 +779,7 @@ end
 
 local function anzeigen()
   while true do
-    if not BOMBER_OS then
+    if not ICE_OS then
       computerMerken({ id = os.getComputerID(), script = "info_zentrale", name = os.getComputerLabel(),
         summe = eigeneSumme })
     end

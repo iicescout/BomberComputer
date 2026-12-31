@@ -15,7 +15,7 @@ Zum Wechseln: `delete updater_wahl` und `reboot`.
 
 | Script | Aufgabe |
 |---|---|
-| `bomber_os` | Haupt-Computer: verwaltet alle anderen |
+| `ice_os` | Haupt-Computer: verwaltet alle anderen |
 | `tanzboden` | Tanzboden, der auf die Musik reagiert |
 | `musik_haupt` | Musik-Player mit Visualizern und Boxen-Auswahl |
 | `musik_speicher` | Zusatzcomputer, der Musikdateien für den Player bereithält |
@@ -33,20 +33,20 @@ Zum Wechseln: `delete updater_wahl` und `reboot`.
 Eigene Einstellungen bleiben auf dem Computer und werden von Updates nicht überschrieben:
 `farmen_config` (Farmen und Relays) und `detector_spieler` (Spielernamen).
 
-## BomberOS: ein Haupt-Computer für alles
+## IceOS: ein Haupt-Computer für alles
 
-**Haupt-Computer:** beim ersten Start `bomber_os` wählen und den eigenen Spielernamen genau wie in Minecraft
+**Haupt-Computer:** beim ersten Start `ice_os` wählen und den eigenen Spielernamen genau wie in Minecraft
 eingeben. Er wird am Player Detector oder bei Mojang geprüft (dafür wird der Name an api.mojang.com gesendet).
 Daraus entsteht die Netzwerk-Adresse, zum Beispiel `DeinName.4821.903.7716`.
 
 **Jeder andere Computer:** beim Start des Updaters `A` drücken und diese Adresse eingeben. Neben seinem Script
-läuft dort dann die kleine Version von BomberOS (`O` schaltet sie aus und ein).
+läuft dort dann die kleine Version von IceOS (`O` schaltet sie aus und ein).
 
 Unter „Netzwerk“ kann der Haupt-Computer alle anderen umbenennen, sortieren, neu starten, ein anderes Script
 starten lassen und ihren Bildschirm öffnen. Umgekehrt öffnet die kleine Version mit „Hauptsystem“ den Haupt-Computer.
-Ein angeschlossener Monitor (ab 4x3) zeigt BomberOS und lässt sich ganz per Berührung bedienen.
+Ein angeschlossener Monitor (ab 4x3) zeigt IceOS und lässt sich ganz per Berührung bedienen.
 `F1` zeigt den Desktop, `F2` das nächste Programm. Ohne Adresse läuft jedes Script wie bisher allein.
-Die beiden Reaktor-Scripts laufen immer ohne BomberOS, lassen sich aber umbenennen.
+Die beiden Reaktor-Scripts laufen immer ohne IceOS, lassen sich aber umbenennen.
 
 ## Ausfallsicherheit
 
