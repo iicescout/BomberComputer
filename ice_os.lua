@@ -3,7 +3,7 @@
 -- Klein: laeuft neben einem anderen Script und laesst sich vom Haupt-Computer aus bedienen
 -- Einstellungen stehen in "os_apps". k kommt vom Kern: haupt (nil = gross), stand, text, extra, adresse ...
 local k = ...
-local VERSION = "2.0"
+local VERSION = "2.1"
 local GROSS = k.haupt == nil
 local PROJEKT = "iicescout/BomberComputer"
 local CFG_DATEI, AN_DATEI, FUNK = "os_apps", "os_an", "bombernetz"
@@ -84,7 +84,11 @@ do
   if not FARBEN[cfg.farbe] then cfg.farbe = 1 end
   if k.haupt then cfg.apps[k.haupt] = nil end
 end
-local function sichern() k.schreiben(CFG_DATEI, textutils.serialize(cfg)) end
+local function sichern()
+  k.auto = cfg.auto  -- steht so auch im Status fuer den Haupt-Computer
+  k.schreiben(CFG_DATEI, textutils.serialize(cfg))
+end
+k.auto = cfg.auto
 local function akzent() return FARBEN[cfg.farbe][2] end
 
 -- ---------- Programme verwalten ----------
@@ -577,13 +581,81 @@ local function rechnerSichern()
   k.schreiben(RECHNER_DATEI, textutils.serialize(merken))
 end
 
-local function laeuft(r) return os.clock() - r.letzte < 16 end
+local function laeuft(r) return r ~= nil and os.clock() - r.letzte < 16 end
 local function nameVon(id) return rechner[id] and rechner[id].name or "Computer " .. id end
 
 local siegel = k.schutz()
 local function funken(n)
   n.id, n.nr = ICH, k.nummer()
   rednet.broadcast(siegel.unterschreiben(n), FUNK)
+end
+
+-- Neustart fuer mehrere. Die Notabschaltung am Fission-Reaktor darf nie ausfallen
+local function neustartSenden(ids, laden)
+  local ziele, anzahl = {}, 0
+  for _, id in ipairs(ids) do
+    local r = rechner[id]
+    if r and r.echt and laeuft(r) and r.script ~= "fissionreactor_mekansim" then
+      ziele[id], anzahl = true, anzahl + 1
+    end
+  end
+  if anzahl > 0 then funken({ typ = "neustart", ziele = ziele, update = laden or nil }) end
+  melden((laden and "Update" or "Neustart") .. " an " .. anzahl .. " gesendet")
+end
+
+-- ---------- Gruppen: von Hand sortierte Teile des Netzwerks, nur auf dem Haupt-Computer ----------
+local GRUPPEN_DATEI = "os_gruppen"
+local gruppen = {}  -- { name, haupt = ID oder nil, ids = { ... } }, jeder Computer ist hoechstens in einer
+do
+  local alt, schon = textutils.unserialize(k.lesen(GRUPPEN_DATEI) or ""), {}
+  for _, g in ipairs(type(alt) == "table" and alt or {}) do
+    if type(g) == "table" and type(g.name) == "string" and type(g.ids) == "table" then
+      local neu = { name = g.name, ids = {} }
+      for _, id in ipairs(g.ids) do
+        if type(id) == "number" and not schon[id] then
+          schon[id] = true
+          neu.ids[#neu.ids + 1] = id
+          if g.haupt == id then neu.haupt = id end
+        end
+      end
+      gruppen[#gruppen + 1] = neu
+    end
+  end
+end
+local function gruppenSichern() k.schreiben(GRUPPEN_DATEI, textutils.serialize(gruppen)) end
+
+local function gruppeVon(id)
+  for _, g in ipairs(gruppen) do
+    for i, wer in ipairs(g.ids) do
+      if wer == id then return g, i end
+    end
+  end
+end
+
+-- g = nil: der Computer gehoert danach zu keiner Gruppe
+local function zuweisen(id, g)
+  local alt, stelle = gruppeVon(id)
+  if alt == g then return end
+  if alt then
+    table.remove(alt.ids, stelle)
+    if alt.haupt == id then alt.haupt = nil end
+  end
+  if g then
+    g.ids[#g.ids + 1] = id
+    -- Eine Zentrale wird von allein zum Haupt der Gruppe
+    local script = rechner[id] and rechner[id].script or ""
+    if not g.haupt and (script:find("zentrale") or script:find("haupt")) then g.haupt = id end
+  end
+  gruppenSichern()
+end
+
+-- Erst der Haupt, dann die Subs in der Reihenfolge von Hand
+local function mitglieder(g)
+  local ids = { g.haupt }
+  for _, id in ipairs(g.ids) do
+    if id ~= g.haupt then ids[#ids + 1] = id end
+  end
+  return ids
 end
 
 local function oeffnen(id)
@@ -1006,7 +1078,298 @@ local function scriptListe(titel, aktion)
   end)
 end
 
-local function rechnerSeite(id)
+-- ---------- Raumschilder direkt einstellen ----------
+local SCHILDNETZ = "schildnetz"
+local schilder = {}  -- ID -> { text, farbe }, so wie das Schild es zuletzt gemeldet hat
+local SCHILD_FARBEN = { { "Regenbogen", "rgb" }, { "Weiss", "white" }, { "Gelb", "yellow" }, { "Orange", "orange" },
+  { "Rot", "red" }, { "Lila", "purple" }, { "Blau", "blue" }, { "Hellblau", "lightBlue" }, { "Tuerkis", "cyan" },
+  { "Hellgruen", "lime" }, { "Gruen", "green" } }
+
+local function schildFarbe(wert)
+  for _, farbe in ipairs(SCHILD_FARBEN) do
+    if farbe[2] == wert then return farbe[1] end
+  end
+  return tostring(wert or "?")
+end
+
+local function istSchild(id)
+  local r = rechner[id]
+  return r and r.echt and laeuft(r) and r.script == "schild_monitor"
+end
+
+-- text oder farbe = nil: bleibt, wie es ist
+local function schildSenden(ids, text, farbe)
+  local anzahl = 0
+  for _, id in ipairs(ids) do
+    local was = text or schilder[id] and schilder[id].text
+    if istSchild(id) and was then
+      rednet.send(id, siegel.unterschreiben({ typ = "aendern", text = was, farbe = farbe }), SCHILDNETZ)
+      anzahl = anzahl + 1
+    end
+  end
+  melden("An " .. anzahl .. (anzahl == 1 and " Schild" or " Schilder") .. " gesendet")
+end
+
+local function schildTextFragen(ids, alt)
+  -- Einen Text nach dem anderen, sie wechseln sich dann auf dem Schild ab
+  local alte, texte = {}, {}
+  for text in (alt or ""):gmatch("[^|]+") do alte[#alte + 1] = text:match("^%s*(.-)%s*$") end
+  while true do
+    local nr = #texte + 1
+    local text = eingabe("Schild-Text", "Text " .. nr .. (nr == 1 and " (leer = abbrechen):" or " (leer = fertig):"), nil, alte[nr])
+    if not text:find("[^%s|]") then break end
+    texte[nr] = text
+  end
+  if #texte > 0 then schildSenden(ids, table.concat(texte, " | ")) end
+end
+
+local function schildFarbeWaehlen(ids)
+  menue("Schild-Farbe", function()
+    local zeilen = {}
+    for _, farbe in ipairs(SCHILD_FARBEN) do
+      zeilen[#zeilen + 1] = { text = farbe[1], farbe = colors[farbe[2]], aktion = function()
+        schildSenden(ids, nil, farbe[2])
+        return "zurueck"
+      end }
+    end
+    return zeilen
+  end)
+end
+
+-- ---------- Gruppen verwalten ----------
+local function programmVon(id)
+  local r = rechner[id]
+  if not r then return "?" end
+  return (r.os == "gross" and "IceOS" or infoVon(r.script)[1]) .. (r.extra > 0 and " +" .. r.extra or "")
+end
+
+local function anVon(ids)
+  local an = 0
+  for _, id in ipairs(ids) do
+    if laeuft(rechner[id]) then an = an + 1 end
+  end
+  return an .. " von " .. #ids .. " an", an == #ids and colors.lime or colors.orange
+end
+
+local function gruppenName(titel, alt)
+  local name = eingabe(titel, "Name der Gruppe, zum Beispiel Schilder Computer:", nil, alt)
+  name = name:gsub("[^\32-\126]", ""):match("^%s*(.-)%s*$")
+  return name ~= "" and name:sub(1, 30) or nil
+end
+
+local function mitgliederWaehlen(g)
+  menue(g.name, function()
+    local ids, zeilen = {}, { { text = "Fertig", farbe = colors.lime, aktion = function() return "zurueck" end },
+      { text = "Antippen = dazu oder wieder weg" } }
+    for id, r in pairs(rechner) do
+      if r.echt or gruppeVon(id) then ids[#ids + 1] = id end
+    end
+    table.sort(ids, function(a, b)
+      if nameVon(a):lower() ~= nameVon(b):lower() then return nameVon(a):lower() < nameVon(b):lower() end
+      return a < b
+    end)
+    for _, id in ipairs(ids) do
+      local wo = gruppeVon(id)
+      zeilen[#zeilen + 1] = { text = (wo == g and "[x] " or "[ ] ") .. nameVon(id),
+        rechts = wo and wo ~= g and "in " .. wo.name or programmVon(id), farbe = wo == g and colors.lime or nil,
+        aktion = function() zuweisen(id, wo ~= g and g or nil) end }
+    end
+    if #ids == 0 then zeilen[#zeilen + 1] = { text = "Noch kein Computer mit deiner Adresse." } end
+    return zeilen
+  end, 2)
+end
+
+local function gruppeErstellen()
+  local name = gruppenName("Neue Gruppe")
+  if not name then return end
+  local g = { name = name, ids = {} }
+  gruppen[#gruppen + 1] = g
+  gruppenSichern()
+  mitgliederWaehlen(g)
+  return g
+end
+
+local function gruppeWaehlen(id)
+  menue("Gruppe fuer " .. nameVon(id), function()
+    local jetzt = gruppeVon(id)
+    local zeilen = { { text = "Keine Gruppe", farbe = not jetzt and colors.lime or nil, aktion = function()
+      zuweisen(id, nil)
+      return "zurueck"
+    end } }
+    for _, g in ipairs(gruppen) do
+      zeilen[#zeilen + 1] = { text = g.name, farbe = g == jetzt and colors.lime or nil, aktion = function()
+        zuweisen(id, g)
+        return "zurueck"
+      end }
+    end
+    zeilen[#zeilen + 1] = { text = "" }
+    zeilen[#zeilen + 1] = { text = "Neue Gruppe", aktion = function()
+      local name = gruppenName("Neue Gruppe")
+      if not name then return end
+      gruppen[#gruppen + 1] = { name = name, ids = {} }
+      zuweisen(id, gruppen[#gruppen])
+      return "zurueck"
+    end }
+    return zeilen
+  end)
+end
+
+-- Einstellungen, die fuer alle in der Gruppe auf einmal gelten
+local function gruppeEinstellen(g)
+  menue("Einstellungen " .. g.name, function()
+    local kleine, reaktoren, schildIds = {}, false, {}
+    local mitOs, mitAuto = 0, 0
+    for _, id in ipairs(mitglieder(g)) do
+      local r = rechner[id]
+      if r and r.echt and laeuft(r) then
+        if NUR_ALLEIN[r.script] then
+          reaktoren = true
+        elseif r.os ~= "gross" then
+          kleine[#kleine + 1] = id
+          if r.os then mitOs = mitOs + 1 end
+          if r.auto then mitAuto = mitAuto + 1 end
+        end
+        if istSchild(id) then schildIds[#schildIds + 1] = id end
+      end
+    end
+    local zeilen = {}
+    local function neu(text, rechts, aktion) zeilen[#zeilen + 1] = { text = text, rechts = rechts, aktion = aktion } end
+    local function osSetzen(an)
+      if not frage(an and "IceOS einschalten?" or "IceOS ausschalten?", "Gilt fuer die ganze Gruppe.",
+        "Die Computer starten dafuer neu.") then return end
+      for _, id in ipairs(kleine) do
+        if (rechner[id].os ~= nil) ~= an then verwalten(id, "os", an) end
+      end
+      melden("Gesendet")
+    end
+    if #kleine > 0 then
+      local stand = mitOs .. " von " .. #kleine
+      if mitOs < #kleine then neu("IceOS ueberall einschalten", stand, function() osSetzen(true) end) end
+      if mitOs > 0 then neu("IceOS ueberall ausschalten", stand, function() osSetzen(false) end) end
+      if mitOs > 0 then
+        local an = mitAuto < mitOs
+        neu("Updates von selbst", mitAuto .. " von " .. mitOs, function()
+          for _, id in ipairs(kleine) do
+            if rechner[id].os then verwalten(id, "auto", an) end
+          end
+          melden("Updates von selbst: " .. (an and "an" or "aus"))
+        end)
+      end
+    end
+    if #schildIds > 0 then
+      neu("Schild-Farbe fuer alle", #schildIds .. " Schilder", function() schildFarbeWaehlen(schildIds) end)
+      neu("Schild-Text fuer alle", #schildIds .. " Schilder", function() schildTextFragen(schildIds) end)
+    end
+    if #zeilen == 0 then zeilen[1] = { text = "Hier ist gerade nichts einzustellen." } end
+    if reaktoren then zeilen[#zeilen + 1] = { text = "Reaktoren bleiben unberuehrt." } end
+    return zeilen
+  end, 1)
+end
+
+local function reihenfolge(g)
+  menue("Reihenfolge", function()
+    local zeilen = { { text = "Antippen = eins nach oben" } }
+    for i, id in ipairs(g.ids) do
+      if id ~= g.haupt then
+        zeilen[#zeilen + 1] = { text = nameVon(id), aktion = function()
+          local davor = i - 1
+          if g.ids[davor] == g.haupt then davor = davor - 1 end
+          if davor < 1 then return end
+          table.insert(g.ids, davor, table.remove(g.ids, i))
+          gruppenSichern()
+        end }
+      end
+    end
+    return zeilen
+  end)
+end
+
+local rechnerSeite  -- die Seite eines Computers, kommt gleich
+
+local function rechnerZeile(id, davor)
+  local an = laeuft(rechner[id])
+  return { text = davor .. nameVon(id), rechts = programmVon(id) .. (an and "  An" or "  Weg"),
+    farbeRechts = an and colors.lime or colors.red, aktion = function() rechnerSeite(id) end }
+end
+
+local function gruppeSeite(g)
+  menue(g.name, function()
+    local ids = mitglieder(g)
+    local text, farbe = anVon(ids)
+    local zeilen = {}
+    local function neu(was, aktion, f) zeilen[#zeilen + 1] = { text = was, aktion = aktion, farbe = f } end
+    if #ids > 0 then
+      neu("Alle updaten", function()
+        if frage("Alle updaten?", g.name .. ": " .. text, "Sie laden alles neu und starten neu.") then
+          neustartSenden(ids, true)
+        end
+      end, colors.lime)
+      zeilen[1].rechts, zeilen[1].farbeRechts = text, farbe
+      neu("Alle neu starten", function()
+        if frage("Alle neu starten?", g.name .. ": " .. text) then neustartSenden(ids) end
+      end)
+      neu("Einstellungen fuer alle", function() gruppeEinstellen(g) end)
+      neu("")
+      for _, id in ipairs(ids) do
+        zeilen[#zeilen + 1] = rechnerZeile(id, id == g.haupt and "Haupt " or "Sub   ")
+      end
+      neu("")
+    end
+    neu("Computer dazu oder weg", function() mitgliederWaehlen(g) end)
+    if #ids > 0 then
+      neu("Haupt festlegen", function()
+        menue("Wer ist der Haupt?", function()
+          local wahl = { { text = "Keiner", aktion = function()
+            g.haupt = nil
+            gruppenSichern()
+            return "zurueck"
+          end } }
+          for _, id in ipairs(ids) do
+            wahl[#wahl + 1] = { text = nameVon(id), farbe = id == g.haupt and colors.lime or nil, aktion = function()
+              g.haupt = id
+              gruppenSichern()
+              return "zurueck"
+            end }
+          end
+          return wahl
+        end)
+      end)
+      neu("Reihenfolge", function() reihenfolge(g) end)
+    end
+    neu("Gruppe umbenennen", function()
+      local name = gruppenName("Gruppe umbenennen", g.name)
+      if not name then return end
+      g.name = name
+      gruppenSichern()
+    end)
+    if gruppen[1] ~= g then
+      neu("Gruppe nach oben", function()
+        for i, andere in ipairs(gruppen) do
+          if andere == g and i > 1 then
+            gruppen[i], gruppen[i - 1] = gruppen[i - 1], g
+            break
+          end
+        end
+        gruppenSichern()
+        melden("Eins nach oben gerueckt")
+      end)
+    end
+    neu("Gruppe aufloesen", function()
+      if not frage("Gruppe aufloesen?", g.name, "Die Computer selbst bleiben unveraendert.") then return end
+      for i, andere in ipairs(gruppen) do
+        if andere == g then
+          table.remove(gruppen, i)
+          break
+        end
+      end
+      gruppenSichern()
+      return "zurueck"
+    end, colors.orange)
+    return zeilen
+  end, 2)
+end
+
+function rechnerSeite(id)
   menue("Computer " .. id, function()
     local r = rechner[id]
     if not r then return { { text = "Vergessen." } } end
@@ -1018,6 +1381,11 @@ local function rechnerSeite(id)
       { text = "" },
     }
     local function neu(text, aktion, farbe) zeilen[#zeilen + 1] = { text = text, aktion = aktion, farbe = farbe } end
+    local gruppe = gruppeVon(id)
+    if r.echt then
+      neu("Gruppe", function() gruppeWaehlen(id) end)
+      zeilen[#zeilen].rechts = gruppe and gruppe.name .. (gruppe.haupt == id and " (Haupt)" or " (Sub)") or "keine"
+    end
     if not r.echt then
       zeilen[#zeilen + 1] = { text = "Hat eine andere oder keine Adresse.", farbe = colors.orange }
       zeilen[#zeilen + 1] = { text = "Dort beim Start A druecken und die" }
@@ -1028,13 +1396,24 @@ local function rechnerSeite(id)
         local name = eingabe("Umbenennen", "Neuer Name:", nil, r.name)
         if name:find("%S") then verwalten(id, "name", name) end
       end)
+      if istSchild(id) and schilder[id] then
+        neu("Schild-Text", function() schildTextFragen({ id }, schilder[id].text) end)
+        zeilen[#zeilen].rechts = schilder[id].text
+        neu("Schild-Farbe", function() schildFarbeWaehlen({ id }) end)
+        zeilen[#zeilen].rechts = schildFarbe(schilder[id].farbe)
+      end
+      if r.os and r.os ~= "gross" then
+        neu("Updates", function() verwalten(id, "auto", not r.auto) end)
+        zeilen[#zeilen].rechts = r.auto and "von selbst" or "nur melden"
+      end
       if r.script == "fissionreactor_mekansim" then
         zeilen[#zeilen + 1] = { text = "Neustart nur von Hand (Notabschaltung)." }
       else
         neu("Neu starten", function()
-          if not frage("Neu starten?", nameVon(id)) then return end
-          funken({ typ = "neustart", ziele = { [id] = true } })
-          melden("Neustart gesendet")
+          if frage("Neu starten?", nameVon(id)) then neustartSenden({ id }) end
+        end)
+        neu("Updaten", function()
+          if frage("Updaten?", nameVon(id), "Er laedt alles neu und startet neu.") then neustartSenden({ id }, true) end
         end)
       end
       if not reaktor and r.os ~= "gross" then
@@ -1055,6 +1434,7 @@ local function rechnerSeite(id)
       neu("Aus der Liste entfernen", function()
         rechner[id] = nil
         rechnerSichern()
+        zuweisen(id, nil)
         return "zurueck"
       end, colors.orange)
     end
@@ -1079,20 +1459,34 @@ local function netzwerk()
     if not k.geschuetzt then
       zeilen[1] = { text = "Ohne Adresse kein Netzwerk. Hier antippen.", farbe = colors.orange, aktion = adresseSeite }
     end
-    zeilen[#zeilen + 1] = { text = "Sortiert nach", rechts = SORTIERUNG[nach], aktion = function()
-      nach = nach % #SORTIERUNG + 1
-    end }
+    for _, g in ipairs(gruppen) do
+      local text, farbe = anVon(g.ids)
+      zeilen[#zeilen + 1] = { text = "== " .. g.name .. " ==", farbe = colors.yellow, rechts = #g.ids > 0 and text or "leer",
+        farbeRechts = #g.ids > 0 and farbe or nil, aktion = function() gruppeSeite(g) end }
+      for _, id in ipairs(mitglieder(g)) do
+        zeilen[#zeilen + 1] = rechnerZeile(id, id == g.haupt and "Haupt " or "Sub   ")
+      end
+      zeilen[#zeilen + 1] = { text = "" }
+    end
+    if k.geschuetzt then
+      zeilen[#zeilen + 1] = { text = "Neue Gruppe erstellen", farbe = colors.lime, aktion = function()
+        local g = gruppeErstellen()
+        if g then gruppeSeite(g) end
+      end }
+    end
+    zeilen[#zeilen + 1] = { text = #gruppen > 0 and "Ohne Gruppe, sortiert nach" or "Sortiert nach", rechts = SORTIERUNG[nach],
+      aktion = function() nach = nach % #SORTIERUNG + 1 end }
     local fremd = false
     for _, id in ipairs(ids) do
       local r = rechner[id]
-      if not r.echt and not fremd then
-        fremd = true
-        zeilen[#zeilen + 1] = { text = "" }
-        zeilen[#zeilen + 1] = { text = "Ohne deine Adresse:", farbe = colors.yellow }
+      if not gruppeVon(id) then
+        if not r.echt and not fremd then
+          fremd = true
+          zeilen[#zeilen + 1] = { text = "" }
+          zeilen[#zeilen + 1] = { text = "Ohne deine Adresse:", farbe = colors.yellow }
+        end
+        zeilen[#zeilen + 1] = rechnerZeile(id, "")
       end
-      zeilen[#zeilen + 1] = { text = nameVon(id), rechts = (r.os == "gross" and "IceOS" or infoVon(r.script)[1])
-        .. (r.extra > 0 and " +" .. r.extra or "") .. (laeuft(r) and "  An" or "  Weg"),
-        farbeRechts = laeuft(r) and colors.lime or colors.red, aktion = function() rechnerSeite(id) end }
     end
     zeilen[#zeilen + 1] = { text = "" }
     if #ids == 0 then
@@ -1101,12 +1495,7 @@ local function netzwerk()
     elseif k.geschuetzt then
       zeilen[#zeilen + 1] = { text = "Alle neu starten und updaten", aktion = function()
         if not frage("Alle neu starten?", "Der Reaktor mit Notabschaltung bleibt an.") then return end
-        local ziele = {}
-        for id, r in pairs(rechner) do
-          if r.echt and r.script ~= "fissionreactor_mekansim" then ziele[id] = true end
-        end
-        funken({ typ = "neustart", ziele = ziele })
-        melden("Neustart gesendet")
+        neustartSenden(ids, true)
       end }
     end
     return zeilen
@@ -1474,8 +1863,14 @@ end
 local function netzDienst()
   local pruefer = k.schutz()
   while true do
-    local _, _, n, protokoll = os.pullEvent("rednet_message")
-    if protokoll == FUNK and type(n) == "table" and n.typ == "status" and type(n.id) == "number"
+    local _, von, n, protokoll = os.pullEvent("rednet_message")
+    if protokoll == SCHILDNETZ and GROSS and type(n) == "table" and n.typ == "schild" and type(n.text) == "string" then
+      schilder[von] = { text = n.text:gsub("[^\32-\126\160-\255]", ""), farbe = type(n.farbe) == "string" and n.farbe or nil }
+    elseif protokoll == FUNK and k.geschuetzt and type(n) == "table" and n.typ == "verwalten" and n.ziel == ICH
+       and n.befehl == "auto" and not GROSS and pruefer.pruefen(n) then
+      cfg.auto = n.wert == true
+      sichern()
+    elseif protokoll == FUNK and type(n) == "table" and n.typ == "status" and type(n.id) == "number"
        and type(n.script) == "string" and n.id ~= ICH then
       local echt, grund = false, nil
       if k.geschuetzt then echt, grund = pruefer.pruefen(n) end
@@ -1483,7 +1878,7 @@ local function netzDienst()
       -- Ein Fremder darf sich nicht als einer unserer Computer ausgeben
       if echt or grund ~= "doppelt" and not (alt and alt.echt and laeuft(alt)) then
         local neu = { script = n.script, name = type(n.name) == "string" and n.name:gsub("[^\32-\126]", "") or nil,
-          os = (n.os == "gross" or n.os == "klein") and n.os or nil, echt = echt,
+          os = (n.os == "gross" or n.os == "klein") and n.os or nil, echt = echt, auto = n.auto == true,
           extra = type(n.extra) == "table" and #n.extra or 0, letzte = os.clock() }
         rechner[n.id] = neu
         if echt and not (alt and alt.echt and alt.name == neu.name and alt.script == neu.script and alt.os == neu.os) then

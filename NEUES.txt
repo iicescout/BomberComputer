@@ -1,3 +1,8 @@
+31.12.2026 01:10 Uhr  IceOS 2.1 mit Gruppen
+- Netzwerk: Computer von Hand in Gruppen sortieren, mit Haupt und Subs
+- Eine ganze Gruppe updaten, neu starten und einstellen
+- Raumschilder direkt vom Haupt-Computer: Text und Farbe
+
 31.12.2026 01:03 Uhr  BomberOS heisst jetzt IceOS
 - Neuer Name ueberall, auch in der Script-Liste (ice_os)
 - Adresse, Programme und Einstellungen bleiben erhalten

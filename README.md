@@ -43,7 +43,9 @@ Daraus entsteht die Netzwerk-Adresse, zum Beispiel `DeinName.4821.903.7716`.
 läuft dort dann die kleine Version von IceOS (`O` schaltet sie aus und ein).
 
 Unter „Netzwerk“ kann der Haupt-Computer alle anderen umbenennen, sortieren, neu starten, ein anderes Script
-starten lassen und ihren Bildschirm öffnen. Umgekehrt öffnet die kleine Version mit „Hauptsystem“ den Haupt-Computer.
+starten lassen und ihren Bildschirm öffnen. Mit „Neue Gruppe erstellen“
+sortierst du Computer von Hand in Sub-Netzwerke mit einem Haupt und Subs. Eine Gruppe lässt sich auf einmal updaten,
+neu starten und einstellen, Raumschilder auch direkt mit Text und Farbe. Umgekehrt öffnet die kleine Version mit „Hauptsystem“ den Haupt-Computer.
 Ein angeschlossener Monitor (ab 4x3) zeigt IceOS und lässt sich ganz per Berührung bedienen.
 `F1` zeigt den Desktop, `F2` das nächste Programm. Ohne Adresse läuft jedes Script wie bisher allein.
 Die beiden Reaktor-Scripts laufen immer ohne IceOS, lassen sich aber umbenennen.

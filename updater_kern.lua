@@ -279,7 +279,7 @@ local function melden(script)
       if kontext and not kontext.hauptAus then
         kontext.senden(bomber.unterschreiben({ typ = "status", id = os.getComputerID(), nr = nummer(),
           script = script, name = os.getComputerLabel(), summe = summe, extra = kontext.extra,
-          os = kontext.haupt and "klein" or "gross" }))
+          os = kontext.haupt and "klein" or "gross", auto = kontext.auto }))
       elseif not kontext and rednet.isOpen() then
         rednet.broadcast(bomber.unterschreiben({ typ = "status", id = os.getComputerID(), nr = nummer(),
           script = script, name = os.getComputerLabel(), summe = summe }), FUNK)
@@ -295,6 +295,8 @@ local function melden(script)
         if bruecke then rednet.broadcast(n, FUNK) end  -- vom Kabel zum Funk und umgekehrt
         if n.typ == "neustart" and type(n.ziele) == "table" and n.ziele[os.getComputerID()]
            and script ~= "fissionreactor_mekansim" and bomber.pruefen(n) then  -- die Notabschaltung darf nicht ausfallen
+          -- "Updaten" laedt alles neu, auch wenn der Stand schon stimmt
+          if n.update and fs.exists("updater_stand") then fs.delete("updater_stand") end
           os.reboot()
         elseif n.typ == "verwalten" and n.ziel == os.getComputerID() and verwalten(n, script) then
           os.cancelTimer(timer)
